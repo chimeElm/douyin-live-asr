@@ -37,6 +37,7 @@ MAX_BACKOFF = 60             # 检测失败最大退避
 SILENT_CHUNKS_TO_CUT = 2     # 连续 N 个推理块无输出（约 N*600ms 静音）则切句
 CHUNK_DURATION = 0.6         # 每个 PCM 块对应的音频时长（秒）
 AUTOSAVE_INTERVAL = 60       # 字幕自动保存间隔（秒，写死）
+PAUSE_LINE_PREFIX = "（停顿"  # 停顿标记前缀（全角括号，与 [HH:MM:SS] 时间戳区分）
 
 
 class Pipeline(QThread):
@@ -48,6 +49,7 @@ class Pipeline(QThread):
     sig_recording = Signal(bool, str)     # (是否录制中, 文件路径)
     sig_transcript = Signal(str)          # 流式输出（实时，可能是不完整片段）
     sig_sentence = Signal(str)            # 拼接结果（静音切句 + 可选标点 + 停顿标记）
+    sig_pause_update = Signal(str)        # 停顿行就地更新（时长持续增长，替换拼接区最后一行）
     sig_backlog = Signal(int)             # 待处理音频积压块数（-1 表示未在录制）
     sig_autosave = Signal(str)            # 字幕自动保存时间（HH:MM:SS）
     sig_log = Signal(str, str)            # (级别, 消息)
@@ -67,8 +69,9 @@ class Pipeline(QThread):
         # 停顿检测
         self._pause_detection = bool(self.cfg.get("pause_detection", True))
         self._pause_threshold = max(1.0, float(self.cfg.get("pause_threshold", 2.0)))
-        self._pause_inserted = False
-        self._last_text_time: Optional[float] = None
+        self._pause_inserted = False       # 当前是否有"正在持续增长"的停顿行
+        self._pause_silent_count = 0       # 连续静音块数（× 块长 = 停顿音频时长，不随切句重置）
+        self._last_text_time: Optional[float] = None  # 是否出现过语音（None 表示全程静音）
         # 时间线开关
         self._show_ts = bool(self.cfg.get("show_timestamp", True))
         # 积压水位（待处理音频块数估算）
@@ -111,13 +114,12 @@ class Pipeline(QThread):
 
         self.fetcher = DouyinFetcher(cookies=cfg.get("cookies") or "", proxy=None, timeout=15)
         try:
-            self.sig_checking.emit("正在加载流式转写模型（首次运行需下载模型，请耐心等待）...")
             self.transcriber = Transcriber(
                 device=cfg.get("model_device", "cpu"),
                 chunk_ms=int(cfg.get("asr_chunk_ms", 600)),
                 use_punct=bool(cfg.get("use_punct", True)),
             )
-            self.transcriber.load()
+            self.transcriber.load(progress_cb=self.sig_checking.emit)
             logger.info("ASR model loaded")
             extra = "，标点恢复已启用" if self.transcriber.has_punc else ""
             self.sig_log.emit("INFO", f"流式转写模型加载完成{extra}")
@@ -335,6 +337,7 @@ class Pipeline(QThread):
         if text:
             self._sentence_buf += text
             self._silent_count = 0
+            self._pause_silent_count = 0
             self._pause_inserted = False
             self._last_text_time = time.time()
             if self._show_ts:
@@ -343,20 +346,24 @@ class Pipeline(QThread):
                 self.sig_transcript.emit(text)
         else:
             self._silent_count += 1
+            self._pause_silent_count += 1
             if self._silent_count >= SILENT_CHUNKS_TO_CUT:
                 self._finalize_sentence(transcript_lines)
-            # 停顿检测：静音超过阈值时在拼接区插入 [停顿xx秒]
-            if (
-                self._pause_detection
-                and self._last_text_time is not None
-                and not self._pause_inserted
-            ):
-                gap = time.time() - self._last_text_time
+            # 停顿检测：以"静音块数 × 块长"折算音频时长（不受推理耗时影响）。
+            # 首次越过阈值插入 （停顿X秒），之后每个静音块就地更新时长，语音恢复时定格为最终值。
+            if self._pause_detection and self._last_text_time is not None:
+                gap = self._pause_silent_count * CHUNK_DURATION
                 if gap >= self._pause_threshold:
-                    line = f"[停顿{gap:.1f}秒]"
-                    transcript_lines.append(line)
-                    self.sig_sentence.emit(line)
-                    self._pause_inserted = True
+                    line = f"{PAUSE_LINE_PREFIX}{gap:.1f}秒）"
+                    if self._pause_inserted and transcript_lines and transcript_lines[-1].startswith(PAUSE_LINE_PREFIX):
+                        # 已有停顿行：就地更新时长
+                        transcript_lines[-1] = line
+                        self.sig_pause_update.emit(line)
+                    else:
+                        # 首次越过阈值：插入新停顿行
+                        self._pause_inserted = True
+                        transcript_lines.append(line)
+                        self.sig_sentence.emit(line)
 
     def _finalize_sentence(self, transcript_lines: List[str]) -> None:
         """把缓冲文本合成一句（可选补标点），输出到拼接区并写入字幕文件。"""

@@ -16,7 +16,7 @@ DEFAULT_CONFIG: dict = {
     "prefer_hls": False,
     "record_mp3": True,      # 是否保存 MP3 录音（仅转写时为 False）
     "use_punct": True,       # 是否启用标点恢复（ct-punc-c 模型）
-    "pause_detection": True,  # 是否检测停顿并插入 [停顿xx秒] 标记
+    "pause_detection": True,  # 是否检测停顿并插入 （停顿xx秒） 标记
     "pause_threshold": 2.0,   # 停顿阈值（秒，最小 1.0）
     "show_timestamp": True,   # 输出/字幕中是否带 [HH:MM:SS] 时间线
     "poll_interval": 60,

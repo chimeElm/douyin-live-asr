@@ -5,6 +5,7 @@ import os
 from typing import Optional
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import load_config, save_config
-from ..pipeline import Pipeline
+from ..pipeline import PAUSE_LINE_PREFIX, Pipeline
 
 _STYLE = """
 * { font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif; font-size: 13px; outline: none; }
@@ -216,7 +217,7 @@ class MainWindow(QMainWindow):
         self.use_punct_check.setToolTip("句子拼接后使用标点模型（轻量版 ct-punc-c）补全标点，首次运行需下载约 200MB")
         row1.addWidget(self.use_punct_check)
         self.pause_check = QCheckBox("停顿检测")
-        self.pause_check.setToolTip("静音超过阈值时，在拼接结果中插入 [停顿xx秒] 标记")
+        self.pause_check.setToolTip("静音超过阈值时，在拼接结果中插入 （停顿xx秒） 标记")
         row1.addWidget(self.pause_check)
         row1.addWidget(QLabel("停顿阈值:"))
         self.pause_spin = QDoubleSpinBox()
@@ -399,6 +400,7 @@ class MainWindow(QMainWindow):
         self.pipeline.sig_recording.connect(self._on_recording)
         self.pipeline.sig_transcript.connect(self._on_stream)
         self.pipeline.sig_sentence.connect(self._on_sentence)
+        self.pipeline.sig_pause_update.connect(self._on_pause_update)
         self.pipeline.sig_backlog.connect(self._on_backlog)
         self.pipeline.sig_autosave.connect(self._on_autosave)
         self.pipeline.sig_log.connect(self._on_log)
@@ -428,6 +430,19 @@ class MainWindow(QMainWindow):
 
     def _on_sentence(self, text: str) -> None:
         self._append(self.sentence_box, text)
+
+    def _on_pause_update(self, text: str) -> None:
+        """停顿行就地更新：替换拼接区最后一行（若该行是停顿标记）。"""
+        doc = self.sentence_box.document()
+        block = doc.lastBlock()
+        if block.text().startswith(PAUSE_LINE_PREFIX):
+            cursor = QTextCursor(block)
+            cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
+            cursor.insertText(text)
+            scroll = self.sentence_box.verticalScrollBar()
+            scroll.setValue(scroll.maximum())
+        else:
+            self._append(self.sentence_box, text)
 
     def _on_backlog(self, blocks: int) -> None:
         """更新状态栏右下角的积压水位。"""

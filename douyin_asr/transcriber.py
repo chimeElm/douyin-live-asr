@@ -50,24 +50,45 @@ class Transcriber:
         self._cache = {}
         self._buf = np.empty(0, dtype=np.float32)
 
-    def load(self) -> None:
-        """加载模型（首次会从 ModelScope 下载，较耗时，请在后台线程调用）。"""
+    def load(self, progress_cb=None) -> None:
+        """加载模型（首次会从 ModelScope 下载，较耗时，请在后台线程调用）。
+
+        progress_cb: 可选回调，按阶段上报加载进度（ASR 模型 -> 标点模型 -> 就绪），
+                     用于界面状态栏分阶段提示。
+        """
+        def _report(msg: str) -> None:
+            if progress_cb is not None:
+                try:
+                    progress_cb(msg)
+                except Exception:
+                    pass
+
         try:
             from funasr import AutoModel
         except ImportError as exc:
             raise TranscriberError(
                 "未安装 funasr，请先执行: pip install funasr torch torchaudio modelscope"
             ) from exc
+        _report("正在加载流式转写模型（首次运行需下载模型，请耐心等待）...")
         try:
-            self._model = AutoModel(model=self.model_name, device=self.device, disable_update=True)
+            self._model = AutoModel(
+                model=self.model_name,
+                device=self.device,
+                disable_update=True,
+                disable_pbar=True,
+            )
         except Exception as exc:
             raise TranscriberError(f"ASR 模型加载失败: {exc}") from exc
         if self.use_punct:
+            _report("正在加载标点恢复模型...")
             try:
                 # ct-punc-c 为轻量标点模型（约两百 MB）；ct-punc 为 1.1GB 的 large 版，
                 # 对纯文本标点恢复任务性价比过低，故默认选用轻量版。
                 self._punc_model = AutoModel(
-                    model="ct-punc-c", device=self.device, disable_update=True
+                    model="ct-punc-c",
+                    device=self.device,
+                    disable_update=True,
+                    disable_pbar=True,
                 )
                 self.has_punc = True
             except Exception as exc:
@@ -75,6 +96,7 @@ class Transcriber:
                 self.has_punc = False
                 self._punc_model = None
                 logger.warning("标点恢复模型(ct-punc-c)加载失败，已降级为无标点输出: %s", exc)
+        _report("模型加载完成")
 
     def feed(self, pcm: bytes) -> Optional[str]:
         """送入一段 s16 mono PCM，返回累积输出的文本（无输出则 None）。"""

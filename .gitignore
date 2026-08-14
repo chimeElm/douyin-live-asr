@@ -16,6 +16,10 @@ recordings/
 logs/
 config.json
 
+# PyInstaller 打包产物（spec 文件保留，build/dist 不入库）
+build/
+dist/
+
 # 媒体与模型缓存
 *.mp3
 *.wav
