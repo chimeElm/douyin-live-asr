@@ -432,17 +432,25 @@ class MainWindow(QMainWindow):
         self._append(self.sentence_box, text)
 
     def _on_pause_update(self, text: str) -> None:
-        """停顿行就地更新：替换拼接区最后一行（若该行是停顿标记）。"""
+        """停顿行就地更新：可靠替换拼接区最后一行（若该行是停顿标记）。
+
+        注意：不能用 QTextCursor(block)+BlockUnderCursor，它会连带选中上一行的
+        段落分隔符，把新值拼进前一行导致停顿标记成串；这里改为从文档末尾
+        向行首选中（KeepAnchor）再删除插入。
+        """
         doc = self.sentence_box.document()
-        block = doc.lastBlock()
-        if block.text().startswith(PAUSE_LINE_PREFIX):
-            cursor = QTextCursor(block)
-            cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
-            cursor.insertText(text)
-            scroll = self.sentence_box.verticalScrollBar()
-            scroll.setValue(scroll.maximum())
-        else:
+        if not doc.lastBlock().text().startswith(PAUSE_LINE_PREFIX):
             self._append(self.sentence_box, text)
+            return
+        cursor = QTextCursor(doc)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.movePosition(
+            QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor
+        )
+        cursor.removeSelectedText()
+        cursor.insertText(text)
+        scroll = self.sentence_box.verticalScrollBar()
+        scroll.setValue(scroll.maximum())
 
     def _on_backlog(self, blocks: int) -> None:
         """更新状态栏右下角的积压水位。"""
