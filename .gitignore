@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# 本项目运行产物
+recordings/
+logs/
+config.json
+
+# 媒体与模型缓存
+*.mp3
+*.wav
+*.flv
+*.ts
+*.m3u8
+*.part
+models/
+.cache/modelscope/
+
+# 系统
+.DS_Store
+Thumbs.db
