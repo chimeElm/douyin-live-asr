@@ -289,3 +289,14 @@ dialog::backdrop {
 #score-dialog label { display: block; margin: 6px 0; }
 #score-dialog textarea { width: 100%; resize: vertical; font: inherit; padding: 8px; }
 nav { flex-wrap: wrap; height: auto; min-height: 72px; padding-block: 8px; }
+
+.score-config-actions { align-items: stretch; }
+.score-config-actions .primary { flex: 1; width: auto; }
+#score-probe {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 7em;
+  text-align: center;
+}

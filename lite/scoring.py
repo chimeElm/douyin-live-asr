@@ -18,7 +18,7 @@ JOBS = STORE / "jobs"
 STOPS = STORE / "stops"
 ACTIVE = ("queued", "running", "waiting")
 DEFAULT = dict(enabled=False, url="", model="", effort="high", timeout=900,
-               max_tokens=65536, prompt="", template="")
+               prompt="", template="")
 WINDOW = 3600
 SCORE_DELAY = 60
 
@@ -36,10 +36,7 @@ def save_json(path, data):
 
 def config():
     saved = read_json(CONFIG, {}) or {}
-    loaded = {**DEFAULT, **{k: v for k, v in saved.items() if k in DEFAULT or k == "api_key"}}
-    if "max_tokens" not in saved and official_deepseek(loaded["url"]):
-        loaded["max_tokens"] = 300000
-    return loaded
+    return {**DEFAULT, **{k: v for k, v in saved.items() if k in DEFAULT or k == "api_key"}}
 
 
 def official_deepseek(url):
@@ -65,9 +62,8 @@ def configure(data):
         raise ValueError("微信模板需保留时长、总分、各维度及失分和改进占位符")
     if candidate["effort"] not in ("low", "medium", "high", "xhigh", "max"):
         raise ValueError("请选择深度思考等级")
-    for key, lo, hi in (("timeout", 120, 1800), ("max_tokens", 2048, 300000)):
-        if type(candidate[key]) is not int or not lo <= candidate[key] <= hi:
-            raise ValueError("超时或输出 token 上限超出范围")
+    if type(candidate["timeout"]) is not int or not 120 <= candidate["timeout"] <= 1800:
+        raise ValueError("超时设置超出范围")
     secret = data.get("api_key", "").strip()
     if len(secret) > 512 or not secret.isascii() or any(c.isspace() for c in secret):
         raise ValueError("API Key 格式有误")
@@ -78,7 +74,7 @@ def configure(data):
 
 
 def fingerprint(cfg):
-    fields = ("url", "model", "effort", "max_tokens", "prompt", "template")
+    fields = ("url", "model", "effort", "prompt", "template")
     return hashlib.sha256(json.dumps([cfg[k] for k in fields], ensure_ascii=False).encode()).hexdigest()[:16]
 
 

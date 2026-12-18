@@ -134,19 +134,11 @@
     } catch { notify("无法读取评分设置"); }
   };
   el("score-close").onclick = () => dialog.close();
-  form.elements.url.onchange = () => {
-    try {
-      if (new URL(form.elements.url.value).hostname === "api.deepseek.com") {
-        form.elements.max_tokens.value = 300000;
-      }
-    } catch { /* URL validation runs on submit. */ }
-  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const cfg = Object.fromEntries(new FormData(form));
     cfg.enabled = form.elements.enabled.checked;
     cfg.timeout = Number(cfg.timeout);
-    cfg.max_tokens = Number(cfg.max_tokens);
     try {
       const result = await fetch("/scoring/settings", {
         method:"POST", headers:{"Content-Type":"application/json","X-CSRF":document.querySelector("meta[name=csrf]").content},

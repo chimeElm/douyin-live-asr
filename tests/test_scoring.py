@@ -150,7 +150,7 @@ class ScoringTests(unittest.TestCase):
         self.assertNotIn("2026-01-01",payload["source"])
         self.assertNotIn('"fragment":',payload["source"])
 
-    def test_official_deepseek_budget_and_reasoning(self):
+    def test_official_deepseek_leaves_generation_budget_to_provider(self):
         cfg = dict(scoring.DEFAULT, url="https://api.deepseek.com/chat/completions",
                    model="deepseek-flash", api_key="test", max_tokens=300000)
         with patch("lite.score_worker.httpx.stream") as stream:
@@ -159,11 +159,11 @@ class ScoringTests(unittest.TestCase):
                 read=lambda: b'{"choices":[{"message":{"content":"{}","reasoning_content":"test"},"finish_reason":"stop"}]}')
             self.assertEqual(worker.request(cfg, "test", {}), {})
             payload = stream.call_args.kwargs["json"]
-            self.assertEqual(payload["max_tokens"], 300000)
+            self.assertNotIn("max_tokens", payload)
             self.assertEqual(payload["thinking"], {"type":"enabled"})
 
     def test_stopped_job_terminates_inflight_process(self):
-        job = dict(id="123_20260101_100000", version="test-auto", state="running", created=1)
+        job = dict(id="123_20260101_100000", version="test-auto", state="running", created=1, attempts=1)
         with patch("lite.score_worker.subprocess.Popen") as spawn, \
                 patch.object(scoring, "stopped_at", return_value=2), \
                 patch.object(scoring, "read_json", return_value=job), \
@@ -197,3 +197,20 @@ class ScoringTests(unittest.TestCase):
                 self.assertFalse(client.get(route).json["active"])
                 self.assertTrue(client.post(route,json={"action":"start"}).json["active"])
                 self.assertFalse(client.get(route).json["stopped"])
+
+
+    def test_three_retries_then_review(self):
+        job = {"attempts": 0, "state":"queued"}
+        with patch.object(worker, "persist"), patch.object(
+                worker, "evaluate", side_effect=worker.Retry("temporary")):
+            for _ in range(3):
+                worker.run_job(job, {}, {})
+                self.assertEqual(job["state"], "waiting")
+            worker.run_job(job, {}, {})
+            self.assertEqual(job["state"], "review")
+            self.assertEqual(job["attempts"], 4)
+        job.update(state="waiting", attempts=6)
+        with patch.object(worker, "persist"), patch("lite.score_worker.subprocess.Popen") as spawn:
+            worker.supervise(job)
+            spawn.assert_not_called()
+            self.assertEqual(job["state"], "review")

@@ -28,11 +28,10 @@
 <label>模型名称<input name="model" required maxlength="150"></label>
 <label>API Key<input name="api_key" type="password" autocomplete="new-password" maxlength="512"></label>
 <label>深度思考<select name="effort"><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select></label>
-<div class="row"><label>读取超时（秒）<input required name="timeout" type="number" min="120" max="1800"></label>
-<label>输出 token 上限（含思考）<input required name="max_tokens" type="number" min="2048" max="300000"></label></div>
+<label>读取超时（秒）<input required name="timeout" type="number" min="120" max="1800"></label>
 <label>评分技能提示词<textarea required name="prompt" rows="10" maxlength="28000"></textarea></label>
 <label>微信短评模板<textarea required name="template" rows="7" maxlength="3000"></textarea></label>
-<p id="score-config-info"></p><div class="row"><button type="submit" class="primary">保存设置</button><button type="button" id="score-probe">测试连接</button></div>
+<p id="score-config-info"></p><div class="row score-config-actions"><button type="submit" class="primary">保存设置</button><button type="button" id="score-probe">测试连接</button></div>
 </form></dialog>
 <dialog id="settings-dialog"><form id="config"><div class="row"><h2>监控设置</h2><span class="grow"></span><button type="button" id="close">关闭</button></div>
 <label>直播间号<input name="room" inputmode="numeric" pattern="[0-9]{1,20}" required></label>

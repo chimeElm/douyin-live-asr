@@ -15,6 +15,9 @@ import httpx
 
 from . import scoring as store
 
+MAX_RETRIES = 3
+MAX_ATTEMPTS = 1 + MAX_RETRIES
+
 LIMITS = dict(PA=12, PB=8, PC=8, PD=6, PE=6, RA=15, CA=20, CB=10)
 DIMENSIONS = (("直播专业度", 40), ("话题丰富度", 30), ("直播连贯性", 30))
 MARKDOWN = re.compile(r"(?m)^\s*(?:#{1,6}\s+|[-*]\s+)|\*\*|__|\x60")
@@ -69,9 +72,9 @@ def decode_response(response):
     return "".join(parts), thinking, finish
 
 
-def request(cfg, system, data, *, probe=False):
+def request(cfg, system, data):
     payload = dict(model=cfg["model"], reasoning_effort=cfg["effort"], stream=True,
-                   response_format={"type": "json_object"}, max_tokens=2048 if probe else cfg["max_tokens"],
+                   response_format={"type": "json_object"},
                    messages=[dict(role="system", content=system), dict(role="user", content=compact(data))])
     if store.official_deepseek(cfg["url"]):
         payload["thinking"] = {"type": "enabled"}
@@ -94,7 +97,7 @@ def request(cfg, system, data, *, probe=False):
                 raise Review(f"模型请求被拒绝（HTTP {response.status_code}），请检查地址、密钥、模型或思考档位")
             content, thinking, finish = decode_response(response)
         if finish == "length":
-            raise Review("模型回复达到生成上限，请调整输出预算或思考档位后重新开始")
+            raise Review("模型达到服务商生成上限，请检查所选模型的输出限制或思考档位")
         if not thinking:
             raise Review("接口未返回深度思考标志，请检查模型和思考档位")
         return json.loads(content)
@@ -321,7 +324,7 @@ def run_job(job, session, cfg):
         job.update(state="review", error=str(exc))
     except (Retry, ValueError) as exc:
         delay = getattr(exc, "delay", 0)
-        if job["attempts"] >= 10:
+        if job["attempts"] >= MAX_ATTEMPTS:
             job.update(state="review", error=str(exc))
         else:
             delay = min(21600, max(delay, min(1800, 45*2**(job["attempts"]-1)) + random.uniform(0,20)))
@@ -364,7 +367,7 @@ def tick():
     test = store.REQUESTS / "probe.json"
     if test.exists():
         try:
-            request(cfg, "Return JSON only.", dict(test="Return an object with ok equal to true."), probe=True)
+            request(cfg, "Return JSON only.", dict(test="Return an object with ok equal to true."))
             result = dict(ok=True, message="连接成功，接口已返回深度思考标志")
         except (Retry, Review) as exc:
             result = dict(ok=False, message=str(exc))
@@ -432,6 +435,12 @@ def mark_stopped(job):
 
 
 def supervise(job):
+    if job["attempts"] >= MAX_ATTEMPTS:
+        job.update(state="review", error="已达到自动重试上限，请手动重新开始评分")
+        for key in ("profile", "stage"):
+            job.pop(key, None)
+        persist(job)
+        return
     # A dedicated process can be stopped even while waiting for HTTP headers or a stream chunk.
     with subprocess.Popen([sys.executable, "-m", "lite.score_worker", "--job", str(job_path(job))]) as child:
         while True:
@@ -454,7 +463,12 @@ def supervise(job):
             if code and not store.job_stopped(job):
                 current = store.read_json(job_path(job))
                 if current and current["state"] in store.ACTIVE:
-                    current.update(state="waiting", next=time.time()+60, error="评分进程异常结束")
+                    if current["attempts"] >= MAX_ATTEMPTS:
+                        current.update(state="review", error="评分进程异常结束，已达到自动重试上限")
+                        for key in ("profile", "stage"):
+                            current.pop(key, None)
+                    else:
+                        current.update(state="waiting", next=time.time()+60, error="评分进程异常结束")
                     persist(current)
             return
 
