@@ -6,16 +6,15 @@
     PD:"留人能力", PE:"引导能力", PF:"无关内容扣分", RA:"话术多样性与灵活度",
     RB:"口头禅与重复控制", CA:"停顿频率与时长", CB:"话题衔接与完整性",
   };
-  const status = { queued:"已排队", running:"深度评分中", waiting:"等待重试", review:"待复核", done:"已完成" };
+  const status = { queued:"已排队", running:"深度评分中", waiting:"等待重试", review:"待复核", done:"已完成", stopped:"已停止" };
   const dt = (seconds) => new Date(seconds * 1000).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai", hour12:false});
   function draw() {
     const { data, job } = current;
     const session = data.session;
     const report = job?.report;
-    const pending = data.requested || data.jobs.some(j => ["queued","running","waiting"].includes(j.state));
-    const message = job ? [
+    const pending = data.active;
+    const message = data.requested ? "已提交，等待评分进程" : data.stopped ? "已停止，点击开始评分可重新提交" : job ? [
       status[job.state], job.stage, job.model, "思考 " + job.effort,
-      job.progress ? "已审阅 " + job.progress + " 块" : "",
       job.attempts && job.state !== "done" ? "尝试 " + job.attempts + " 次" : "",
       job.state === "waiting" ? "下次 " + dt(job.next) : "", job.error,
     ].filter(Boolean).join(" · ") : data.requested ? "已提交，等待评分进程" :
@@ -24,7 +23,8 @@
       !data.configured ? "请先填写评分设置" : "本场尚未评分";
     el("score-status").textContent = "本场 " + session.members.length + " 个分片 · " + message;
     el("score-run").hidden = !((session.closed || session.preview) && session.ready && data.configured && !pending);
-    el("score-run").textContent = job ? "重新评分" : session.closed ? "提交评分" : "先看预评分";
+    el("score-run").textContent = "开始评分";
+    el("score-stop").hidden = !pending;
     el("score-copy").hidden = report?.status !== "scored";
     el("score-text").hidden = !report;
     el("score-text").textContent = report?.copy || report?.reason || "";
@@ -74,7 +74,7 @@
     version = params.get("score") === detail ? params.get("version") : null;
     current = null;
     el("score-panel").hidden = !detail;
-    for (const id of ["score-copy","score-run","score-versions","score-text","score-evidence"]) el(id).hidden = true;
+    for (const id of ["score-copy","score-run","score-stop","score-versions","score-text","score-evidence"]) el(id).hidden = true;
     el("score-status").textContent = "正在读取场次…";
     query();
   });
@@ -84,10 +84,20 @@
     const button = el("score-run");
     button.disabled = true;
     try {
-      await api("/scoring/records/" + selected, {});
+      await api("/scoring/records/" + selected, {action:"start"});
       version = null;
       await query();
     } catch { notify("无法提交评分，请检查场次状态"); }
+    finally { button.disabled = false; }
+  };
+  el("score-stop").onclick = async () => {
+    const button = el("score-stop");
+    button.disabled = true;
+    try {
+      await api("/scoring/records/" + selected, {action:"stop"});
+      notify("已停止评分，录音和转写继续");
+      await query();
+    } catch { notify("未能停止，评分可能已结束"); await query(); }
     finally { button.disabled = false; }
   };
   el("score-copy").onclick = async () => {
@@ -124,12 +134,19 @@
     } catch { notify("无法读取评分设置"); }
   };
   el("score-close").onclick = () => dialog.close();
+  form.elements.url.onchange = () => {
+    try {
+      if (new URL(form.elements.url.value).hostname === "api.deepseek.com") {
+        form.elements.max_tokens.value = 300000;
+      }
+    } catch { /* URL validation runs on submit. */ }
+  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const cfg = Object.fromEntries(new FormData(form));
     cfg.enabled = form.elements.enabled.checked;
     cfg.timeout = Number(cfg.timeout);
-    cfg.chunk_chars = Number(cfg.chunk_chars);
+    cfg.max_tokens = Number(cfg.max_tokens);
     try {
       const result = await fetch("/scoring/settings", {
         method:"POST", headers:{"Content-Type":"application/json","X-CSRF":document.querySelector("meta[name=csrf]").content},

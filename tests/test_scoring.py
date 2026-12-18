@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -142,7 +143,6 @@ class ScoringTests(unittest.TestCase):
         request.assert_called_once()
         payload = request.call_args.args[2]
         self.assertTrue(payload["source_complete"])
-        self.assertEqual(payload["notes"], [])
         self.assertEqual(len(payload["source"].splitlines()),len(events))
         for event in events.values():
             self.assertIn(event["text"],payload["source"])
@@ -150,9 +150,50 @@ class ScoringTests(unittest.TestCase):
         self.assertNotIn("2026-01-01",payload["source"])
         self.assertNotIn('"fragment":',payload["source"])
 
-    def test_large_transcript_chunks_keep_every_event(self):
-        events = [dict(id=f"1.{i}",time="2026-01-01T10:00:00.000",text="口播"*20)
-                  for i in range(12)]
-        grouped = list(worker.chunks(events, 160))
-        self.assertGreater(len(grouped),1)
-        self.assertEqual([event for batch in grouped for event in batch],events)
+    def test_official_deepseek_budget_and_reasoning(self):
+        cfg = dict(scoring.DEFAULT, url="https://api.deepseek.com/chat/completions",
+                   model="deepseek-flash", api_key="test", max_tokens=300000)
+        with patch("lite.score_worker.httpx.stream") as stream:
+            stream.return_value.__enter__.return_value = Mock(
+                is_success=True, status_code=200, headers={"content-type":"application/json"},
+                read=lambda: b'{"choices":[{"message":{"content":"{}","reasoning_content":"test"},"finish_reason":"stop"}]}')
+            self.assertEqual(worker.request(cfg, "test", {}), {})
+            payload = stream.call_args.kwargs["json"]
+            self.assertEqual(payload["max_tokens"], 300000)
+            self.assertEqual(payload["thinking"], {"type":"enabled"})
+
+    def test_stopped_job_terminates_inflight_process(self):
+        job = dict(id="123_20260101_100000", version="test-auto", state="running", created=1)
+        with patch("lite.score_worker.subprocess.Popen") as spawn, \
+                patch.object(scoring, "stopped_at", return_value=2), \
+                patch.object(scoring, "read_json", return_value=job), \
+                patch.object(worker, "mark_stopped") as finish:
+            child = spawn.return_value.__enter__.return_value
+            child.poll.return_value = None
+            worker.supervise(job)
+            child.terminate.assert_called_once()
+            finish.assert_called_once_with(job)
+            self.assertFalse(scoring.job_stopped(dict(job, created=3)))
+
+
+    @unittest.skipUnless(importlib.util.find_spec("flask"), "Flask optional")
+    def test_start_and_stop_requests(self):
+        from flask import Flask
+        from lite.score_web import routes
+        app = Flask(__name__)
+        app.register_blueprint(routes)
+        client = app.test_client()
+        stem = "123_20260101_100000"
+        item = dict(id=stem, members=[stem], closed=True, ready=True)
+        route = "/scoring/records/" + stem
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(scoring, REQUESTS=root/"requests", STOPS=root/"stops",
+                                catalog=lambda: {stem:item}, config=lambda: {"api_key":"test"},
+                                versions=lambda _: []):
+                self.assertTrue(client.post(route,json={"action":"start"}).json["active"])
+                state = client.post(route,json={"action":"stop"}).json
+                self.assertTrue(state["stopped"])
+                self.assertFalse(client.get(route).json["active"])
+                self.assertTrue(client.post(route,json={"action":"start"}).json["active"])
+                self.assertFalse(client.get(route).json["stopped"])

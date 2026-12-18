@@ -4,6 +4,8 @@ import logging
 import math
 import random
 import re
+import subprocess
+import sys
 import time
 from collections import Counter
 from datetime import datetime
@@ -69,8 +71,10 @@ def decode_response(response):
 
 def request(cfg, system, data, *, probe=False):
     payload = dict(model=cfg["model"], reasoning_effort=cfg["effort"], stream=True,
-                   response_format={"type": "json_object"}, max_tokens=2048 if probe else 16000,
+                   response_format={"type": "json_object"}, max_tokens=2048 if probe else cfg["max_tokens"],
                    messages=[dict(role="system", content=system), dict(role="user", content=compact(data))])
+    if store.official_deepseek(cfg["url"]):
+        payload["thinking"] = {"type": "enabled"}
     headers = {"Authorization": "Bearer " + cfg["api_key"]}
     timeout = httpx.Timeout(cfg["timeout"], connect=45, write=60)
     try:
@@ -89,10 +93,10 @@ def request(cfg, system, data, *, probe=False):
             if not response.is_success:
                 raise Review(f"模型请求被拒绝（HTTP {response.status_code}），请检查地址、密钥、模型或思考档位")
             content, thinking, finish = decode_response(response)
+        if finish == "length":
+            raise Review("模型回复达到生成上限，请调整输出预算或思考档位后重新开始")
         if not thinking:
             raise Review("接口未返回深度思考标志，请检查模型和思考档位")
-        if finish == "length":
-            raise Retry("模型回复达到长度限制")
         return json.loads(content)
     except httpx.RequestError as exc:
         raise Retry("模型连接失败或超时（" + type(exc).__name__ + "）") from None
@@ -236,26 +240,13 @@ def timeline(events):
     return "\n".join(timeline_line(event) for event in events)
 
 
-def chunks(events, maximum):
-    current = []
-    length = 0
-    for event in events:
-        size = len(compact(timeline_line(event))) + 2
-        if current and length + size > maximum:
-            yield current
-            current = []
-            length = 0
-        current.append(event)
-        length += size
-    if current:
-        yield current
-
-
 def job_path(job):
     return store.JOBS / (job["id"] + "." + job["version"] + ".json")
 
 
 def persist(job):
+    if job["state"] != "stopped" and job["created"] <= store.stopped_at(job["id"]):
+        raise InterruptedError("评分已停止")
     if not all(store.record_file(stem, "summary.json").exists() for stem in job["members"]):
         raise FileNotFoundError
     store.save_json(job_path(job), job)
@@ -273,72 +264,25 @@ def scoring_payload(session, events):
                             highlight="",losses="",advice=""))
 
 
-def extract_evidence(job, full, events, cfg):
-    batches = list(chunks(full, cfg["chunk_chars"]))
-    notes = job.setdefault("notes", [])
-    # Compact extraction uses different boundaries from historical JSON extraction.
-    if job.get("note_format") != "timeline-v1":
-        notes.clear()
-        job["note_format"] = "timeline-v1"
-    for pos in range(len(notes), len(batches)):
-        batch = batches[pos]
-        job["stage"] = f"审阅第 {pos+1}/{len(batches)} 块"
-        persist(job)
-        previous = batches[pos-1][-12:] if pos else []
-        following = batches[pos+1][:12] if pos+1 < len(batches) else []
-        obj = request(cfg, cfg["prompt"], dict(stage="extract", index=pos+1, count=len(batches),
-                      timeline_format=TIMELINE_FORMAT, focus=timeline(batch),
-                      context_before=timeline(previous), context_after=timeline(following)))
-        if not isinstance(obj, dict) or not isinstance(obj.get("observations"), list):
-            raise Retry("模型分段证据结构不完整")
-        normalized = []
-        for observation in obj["observations"]:
-            try:
-                ids = observation["ids"]
-                evidence(ids, events, 100)
-                normalized.append(dict(ids=ids, note=clean(observation["note"], 350)))
-            except (KeyError, TypeError, ValueError):
-                continue
-        if not normalized and len(batch) > 5:
-            raise Retry("分段未提取到可核验的证据")
-        notes.append(normalized)
-        persist(job)
-    cited = {i for batch in notes for note in batch for i in note["ids"]}
-    for index, event in enumerate(full):
-        if event["type"] == "pause" and event["duration"] >= 7:
-            cited.update(e["id"] for e in full[max(0,index-2):index+3])
-    return notes, timeline(e for e in full if e["id"] in cited)
-
-
 def evaluate(job, session, cfg):
     events = events_for(session)
     if sum(e["type"] == "speech" for e in events.values()) < 5:
         return dict(status="insufficient", reason="有效口播太少，无法公平评分。")
     full = list(events.values())
     payload = scoring_payload(session, full)
-    payload.update(source=timeline(full), source_complete=True, notes=[])
-    if len(cfg["prompt"]) + len(compact(payload)) <= cfg["chunk_chars"]:
-        job["stage"] = "审阅整场并评分"
-        job["notes"] = []
-    else:
-        payload["notes"], payload["source"] = extract_evidence(job, full, events, cfg)
-        payload["source_complete"] = False
-        job["stage"] = "汇总证据并评分"
+    payload.update(source=timeline(full), source_complete=True)
+    job["stage"] = "审阅整场并评分"
     persist(job)
     instructions = (
-        cfg["prompt"] + "\nsource 是带证据编号的逐行时间轴，列定义见 timeline_format。"
-        "source_complete 为 true 时，source 已含整场，notes 为空是正常的。"
-        "直接根据整场 source 出一份评分。每个子项保留最有判别力的 1 至 4 个证据编号；"
-        "扣分事件仍需要完整列出合格的证据编号以便程序计算。"
-        "source_complete 为 false 时，结合所有分段 notes 和所附原话复核。"
+        cfg["prompt"] + "\n本系统只执行整场评价。source 已含完整时间轴，列定义见 timeline_format。"
+        "请根据 source 输出一次结构化整场报告。每项保留 1 至 4 个最有判别力的证据编号，"
+        "扣分事件应列出程序计算所需的证据编号。请控制推理篇幅，优先完整返回最终 JSON。"
     )
-    for _ in range(2):
-        obj = request(cfg, instructions, payload)
-        try:
-            return validate_report(obj, events, session)
-        except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            payload["validation_error"] = str(exc)[:160]
-    raise Review("两次回复均未通过评分结构或原文证据校验")
+    obj = request(cfg, instructions, payload)
+    try:
+        return validate_report(obj, events, session)
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        raise Review("评分未通过结构或证据校验：" + str(exc)[:160]) from None
 
 
 def short_report(report, session, template):
@@ -358,10 +302,13 @@ def new_job(session, cfg, version, digest, now):
     profile = {k: cfg[k] for k in store.DEFAULT if k not in ("enabled","api_key")}
     return dict(id=session["id"], version=version, digest=digest, members=session["members"],
                 config_version=store.fingerprint(cfg), model=cfg["model"], effort=cfg["effort"],
-                created=now, attempts=0, state="queued", next=0, notes=[], profile=profile)
+                created=now, attempts=0, state="queued", next=0, profile=profile)
 
 
 def run_job(job, session, cfg):
+    job.pop("notes", None)
+    job.pop("note_format", None)
+    job.pop("error", None)
     job.update(state="running", attempts=job["attempts"]+1)
     persist(job)
     try:
@@ -428,7 +375,18 @@ def tick():
     for session in sorted(sessions.values(), key=lambda s: s["end"], reverse=True):
         path = store.REQUESTS / (session["id"] + ".json")
         manual = store.read_json(path)
+        stop = store.stopped_at(session["id"])
+        if manual and manual.get("created", 0) <= stop and stop:
+            manual = None
         jobs = store.versions(session["id"])
+        for job in jobs:
+            if store.job_stopped(job):
+                mark_stopped(job)
+            elif job["state"] in store.ACTIVE and job["members"] != session["members"]:
+                job.update(state="review", error="复播后已有新分片，请按合并后的场次评分")
+                job.pop("stage", None)
+                job.pop("profile", None)
+                persist(job)
         is_manual = bool(manual or any(j.get("manual") and j["state"] in ("queued","running","waiting")
                                        for j in jobs))
         if not (session["closed"] or (is_manual and session["preview"])) or not session["ready"]:
@@ -437,7 +395,7 @@ def tick():
         pending = next((j for j in jobs if j["state"] in ("running","queued","waiting")
                         and j["members"] == session["members"]), None)
         if pending and pending["next"] <= now:
-            profile = pending.get("profile") or cfg
+            profile = {**cfg, **(pending.get("profile") or {})}
             if pending["digest"] == store.input_digest(session["members"]):
                 if profile["url"] == cfg["url"]:
                     profile = {**profile, "api_key": cfg["api_key"]}
@@ -445,14 +403,14 @@ def tick():
                     pending.update(state="review", error="原评分服务设置已变更，请重新提交")
                     persist(pending)
                     return
-                run_job(pending, session, profile)
+                supervise(pending)
                 return
             pending.update(state="review", error="场次转写发生变化，请重新提交")
             persist(pending)
             return
         if pending and not manual:
             continue
-        if not manual and (not cfg["enabled"] or not session["automatic"] or
+        if not manual and (stop or not cfg["enabled"] or not session["automatic"] or
                            any(j["members"] == session["members"] for j in jobs)):
             continue
         digest = store.input_digest(session["members"])
@@ -463,6 +421,60 @@ def tick():
             persist(job)
         path.unlink(missing_ok=True)
         return
+
+
+def mark_stopped(job):
+    job.update(state="stopped", error="已手动停止")
+    for key in ("stage", "notes", "profile"):
+        job.pop(key, None)
+    if job_path(job).exists():
+        persist(job)
+
+
+def supervise(job):
+    # A dedicated process can be stopped even while waiting for HTTP headers or a stream chunk.
+    with subprocess.Popen([sys.executable, "-m", "lite.score_worker", "--job", str(job_path(job))]) as child:
+        while True:
+            if store.job_stopped(job):
+                if child.poll() is None:
+                    child.terminate()
+                    try:
+                        child.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                current = store.read_json(job_path(job))
+                if current and current["state"] in store.ACTIVE:
+                    mark_stopped(current)
+                return
+            try:
+                code = child.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                continue
+            if code and not store.job_stopped(job):
+                current = store.read_json(job_path(job))
+                if current and current["state"] in store.ACTIVE:
+                    current.update(state="waiting", next=time.time()+60, error="评分进程异常结束")
+                    persist(current)
+            return
+
+
+def run_child(path):
+    job = store.read_json(store.JOBS / path)
+    if not job or store.job_stopped(job):
+        return
+    session = store.catalog().get(job["id"])
+    if not session or session["members"] != job["members"]:
+        return
+    current = store.config()
+    profile = {**current, **(job.get("profile") or {})}
+    if profile["url"] != current["url"]:
+        return
+    profile["api_key"] = current["api_key"]
+    try:
+        run_job(job, session, profile)
+    except InterruptedError:
+        pass
 
 
 def main():
@@ -477,4 +489,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--job":
+        from pathlib import Path
+        run_child(Path(sys.argv[2]).name)
+    else:
+        main()

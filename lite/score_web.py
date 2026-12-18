@@ -48,18 +48,44 @@ def record(stem):
         abort(404)
     pending = store.REQUESTS/(session["id"]+".json")
     cfg = store.config()
+    stop = store.stopped_at(session["id"])
+    queued = store.read_json(pending, {}) or {}
+    jobs = store.versions(session["id"])
+    requested = bool(queued and (not stop or queued.get("created", 0) > stop))
+    active = requested or any(j["state"] in store.ACTIVE and not store.job_stopped(j) for j in jobs)
     if request.method == "POST":
-        if not ((session["closed"] or session["preview"]) and session["ready"] and cfg.get("api_key")):
-            return jsonify(error="场次尚未结束、转写未完成或评分未配置"), 409
-        if not pending.exists():
-            store.save_json(pending, dict(nonce=secrets.token_hex(6), members=session["members"]))
-    jobs = [j for j in store.versions(session["id"]) if j["members"] == session["members"]]
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            abort(400)
+        action = data.get("action", "start")
+        if action == "stop":
+            if not active:
+                return jsonify(error="当前没有可停止的评分任务"), 409
+            stop = time.time()
+            store.save_json(store.STOPS/(session["id"]+".json"),
+                            dict(created=stop, members=session["members"]))
+            requested = active = False
+        elif action == "start":
+            if not ((session["closed"] or session["preview"]) and session["ready"] and cfg.get("api_key")):
+                return jsonify(error="场次尚未结束、转写未完成或评分未配置"), 409
+            if not active:
+                store.save_json(pending, dict(nonce=secrets.token_hex(6), members=session["members"],
+                                              created=time.time()))
+                requested = active = True
+        else:
+            abort(400)
     summary = []
     for j in jobs:
+        if j["members"] != session["members"]:
+            continue
         row = {k:j[k] for k in ("version","model","effort","created","attempts","state","next")}
-        row["progress"] = len(j.get("notes", []))
         for key in ("error","report","stage"):
             if key in j:
                 row[key] = j[key]
+        if store.job_stopped(j):
+            row.update(state="stopped", error="已手动停止")
+            row.pop("stage", None)
         summary.append(row)
-    return jsonify(session=session, jobs=summary, requested=pending.exists(), configured=bool(cfg.get("api_key")))
+    return jsonify(session=session, jobs=summary, requested=requested, active=active,
+                   stopped=bool(stop and not active and not any(j["created"] > stop for j in jobs)),
+                   configured=bool(cfg.get("api_key")))
