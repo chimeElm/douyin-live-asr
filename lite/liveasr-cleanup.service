@@ -1,0 +1,12 @@
+[Unit]
+Description=Expire MP3 files older than one calendar month
+
+[Service]
+Type=oneshot
+User=liveasr
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=TZ=Asia/Shanghai PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/liveasr/venv/bin/python -m lite.cleanup
+NoNewPrivileges=yes
+PrivateTmp=yes

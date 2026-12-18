@@ -1,0 +1,281 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f6fa;
+  color: #16233c;
+  font:
+    15px/1.6 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+header {
+  background: white;
+  border-bottom: 1px solid #dfe5ed;
+}
+nav,
+main {
+  max-width: 1250px;
+  margin: auto;
+  padding: 0 4%;
+}
+nav,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+nav {
+  height: 72px;
+  font-size: 19px;
+}
+.grow {
+  flex: 1;
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  background: #294fc7;
+  color: white;
+  font-size: 24px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+main {
+  padding-top: 30px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 25px;
+}
+h2 {
+  font-size: 18px;
+}
+p,
+small,
+footer {
+  color: #61718b;
+}
+p {
+  font-size: 14px;
+  margin: 6px 0 18px;
+}
+button,
+a,
+input,
+select {
+  border: 1px solid #dce2ed;
+  background: white;
+  border-radius: 9px;
+  font: inherit;
+  padding: 9px 12px;
+  color: inherit;
+  min-width: 0;
+}
+button,
+a {
+  cursor: pointer;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+button:hover,
+a:hover,
+.selected {
+  color: #2149bf;
+  background: #edf3ff;
+  border-color: #ccdafc;
+}
+.primary {
+  background: #294fc7;
+  color: white;
+  border: 0;
+  width: 100%;
+  font-weight: 600;
+  padding: 12px;
+}
+.badge {
+  border-radius: 20px;
+  padding: 3px 11px;
+  background: #e6ebf5;
+  font-size: 13px;
+}
+.green {
+  color: #066d50;
+  background: #dbf7ec;
+}
+.warn {
+  color: #b55510;
+}
+.card,
+dialog {
+  border: 1px solid #e1e6ef;
+  background: white;
+  border-radius: 17px;
+  padding: 21px;
+  min-width: 0;
+  box-shadow: 0 3px 8px #1f365005;
+}
+.grid,
+.split {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 18px;
+}
+.grid strong {
+  font-size: 24px;
+  display: block;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.split {
+  grid-template-columns: 30% 1fr;
+}
+.split .row {
+  flex-wrap: wrap;
+}
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  display: block;
+  margin: 10px 0;
+}
+#list,
+#lines {
+  overflow: auto;
+  max-height: 540px;
+  scrollbar-width: thin;
+}
+#list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 6px 0;
+  white-space: normal;
+}
+#list small {
+  display: block;
+  margin-top: 4px;
+}
+.filters input[type="search"] {
+  flex: 1;
+}
+.filters label {
+  font-size: 14px;
+}
+#lines {
+  max-height: 390px;
+  min-height: 200px;
+}
+#lines div {
+  display: flex;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid #eef1f6;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+#lines span {
+  min-width: 0;
+}
+#lines time {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font: 13px monospace;
+  color: #3760c9;
+}
+footer {
+  text-align: center;
+  padding: 26px 0;
+  font-size: 13px;
+}
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+}
+.login form,
+dialog {
+  width: min(92vw, 405px);
+  padding: 30px;
+  color: inherit;
+}
+.login h1 {
+  margin-top: 18px;
+}
+.login small {
+  display: block;
+  margin-top: 18px;
+}
+dialog::backdrop {
+  background: #14254b55;
+}
+#config label {
+  display: block;
+  margin-top: 14px;
+}
+#toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #16233c;
+  color: white;
+  padding: 12px 20px;
+  border-radius: 12px;
+}
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .split {
+    grid-template-columns: 1fr;
+  }
+  .card {
+    padding: 15px;
+  }
+  #list {
+    max-height: 175px;
+  }
+  nav {
+    gap: 7px;
+    font-size: 16px;
+  }
+  nav button {
+    padding: 7px;
+  }
+  h1 {
+    font-size: 21px;
+  }
+  .grid strong {
+    font-size: 20px;
+  }
+  main {
+    padding-top: 18px;
+  }
+  .row {
+    gap: 8px;
+  }
+  #lines div {
+    font-size: 14px;
+  }
+}
+
+#links a { background:#294fc7; color:white; border-color:#294fc7; }
+#links a:hover { background:#173fae; }
+
+.danger { color: #b42318; border-color: #f2c5c2; }
+.danger:hover { background: #fff0ef; color: #921e15; }
+#commit-delete { background: #b42318; color: white; }
+#commit-delete:disabled { opacity: .55; }
+#confirm-delete .row { justify-content: flex-end; }

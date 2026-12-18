@@ -1,6 +1,7 @@
 """通用工具：日志、文件名清洗。"""
 
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import re
 
@@ -32,7 +33,7 @@ def setup_logger(name: str = LOGGER_NAME) -> logging.Logger:
 
     try:
         os.makedirs(_LOG_DIR, exist_ok=True)
-        fh = logging.FileHandler(os.path.join(_LOG_DIR, "app.log"), encoding="utf-8")
+        fh = RotatingFileHandler(os.path.join(_LOG_DIR, "app.log"), maxBytes=5_000_000, backupCount=3, encoding="utf-8")
         fh.setFormatter(fmt)
         logger.addHandler(fh)
     except OSError:

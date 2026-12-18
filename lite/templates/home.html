@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="{{session.csrf}}"><title>直播听记 · 监控台</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script>
+<body><header><nav><b class="mark">▥</b><strong>直播听记</strong><span class="grow"></span><button id="settings">监控设置</button><button id="exit">退出</button></nav></header>
+<main><div class="row"><h1 id="title">直播监控</h1><span class="badge" id="status">正在连接</span></div>
+<p id="info">正在读取监控状态…</p>
+<section id="metrics" class="grid"></section>
+<section class="split"><aside class="card"><div class="row"><h2>历史直播</h2><small id="count"></small></div>
+<input id="search" placeholder="搜索日期、主播或房间号" type="search" aria-label="搜索历史直播"><div id="list"></div></aside>
+<article class="card"><div class="row"><h2 id="heading">转写详情</h2><span class="grow"></span><button id="follow">跟随最新</button><div id="links" class="row"></div><button id="remove" class="danger" hidden>删除记录</button></div>
+<p id="summary"></p>
+<div class="row filters"><input type="search" id="filter" placeholder="查找转写内容" aria-label="查找转写内容"><label><input type="checkbox" id="only"> 只看停顿</label></div>
+<div id="lines"></div></article></section>
+<footer>北京时间 · 每 10 秒刷新 · 超过一个自然月的录音自动清理，文字和统计继续保留</footer></main>
+<dialog id="confirm-delete" aria-labelledby="delete-title">
+<h2 id="delete-title">永久删除这条直播记录？</h2>
+<p id="delete-info"></p>
+<p>将删除此分片的录音、文字、时间轴和统计。其他分片不受影响，删除后无法恢复。</p>
+<div class="row"><button id="cancel-delete" autofocus>取消</button><button id="commit-delete" class="danger">确认删除</button></div>
+</dialog>
+<dialog id="settings-dialog"><form id="config"><div class="row"><h2>监控设置</h2><span class="grow"></span><button type="button" id="close">关闭</button></div>
+<label>直播间号<input name="room" inputmode="numeric" pattern="[0-9]{1,20}" required></label>
+<label>未开播检测间隔（秒）<input name="interval" type="number" min="15" max="600" required></label>
+<label>停顿阈值（秒）<input name="pause" type="number" min="1" max="60" step="0.1" required></label>
+<label>录音码率<select name="bitrate"><option>24</option><option>32</option><option>48</option><option>64</option></select></label>
+<p>单位为 kbps。保存后，房间号和间隔在下次检测时更新，停顿阈值和码率从新分片开始使用。当前录音会继续。</p>
+<button class="primary">保存设置</button></form></dialog><div id="toast" hidden></div></body></html>

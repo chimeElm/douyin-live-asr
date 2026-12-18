@@ -1,0 +1,16 @@
+services:
+  monitor:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      ASR_URL: "${ASR_URL:-}"
+    stop_grace_period: 2m
+    user: "${ASR_UID:-1000}:${ASR_GID:-1000}"
+    volumes:
+      - ./recordings:/app/recordings
+      - ./models:/cache
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

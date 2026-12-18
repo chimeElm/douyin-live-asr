@@ -1,0 +1,6 @@
+[Unit]
+Description=Check live recorder and transcription progress
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/liveasr/lite/health.sh

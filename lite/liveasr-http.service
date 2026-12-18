@@ -1,0 +1,13 @@
+[Unit]
+Description=Dedicated HTTP entry for Live ASR
+After=network.target liveasr-web.service
+Wants=liveasr-web.service
+
+[Service]
+ExecStart=/usr/sbin/nginx -c /etc/liveasr/nginx.conf -g "daemon off;"
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -114,14 +114,15 @@ class Transcriber:
 
     def flush(self) -> Optional[str]:
         """会话结束：把剩余音频补齐并做最终推理，返回尾部文本。"""
-        if self._model is None or len(self._buf) == 0:
+        if self._model is None or (not self._cache and len(self._buf) == 0):
             return None
         pad = self.chunk_stride - len(self._buf)
         piece = np.pad(self._buf, (0, max(pad, 0))) if pad > 0 else self._buf
         self._buf = np.empty(0, dtype=np.float32)
-        text = self._decode(piece, is_final=True)
-        self._cache = {}  # 重置流式缓存，准备下一次会话
-        return text or None
+        try:
+            return self._decode(piece, is_final=True) or None
+        finally:
+            self._cache = {}
 
     def restore_punct(self, text: str) -> str:
         """对标点恢复模型可用时给文本补标点；否则原样返回。"""

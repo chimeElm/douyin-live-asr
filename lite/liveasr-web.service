@@ -1,0 +1,19 @@
+[Unit]
+Description=Live ASR web console
+After=network.target
+
+[Service]
+User=asrweb
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=TZ=Asia/Shanghai PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/liveasr/web.env
+ExecStart=/opt/liveasr/venv/bin/gunicorn -w 1 --threads 4 --bind 127.0.0.1:17681 lite.web:app
+Restart=always
+RestartSec=5
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

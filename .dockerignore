@@ -1,0 +1,6 @@
+*
+!requirements-linux.txt
+!server.py
+!douyin_asr/
+!douyin_asr/**/*.py
+douyin_asr/**/__pycache__/

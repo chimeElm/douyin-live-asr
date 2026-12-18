@@ -1,0 +1,14 @@
+[Unit]
+Description=Remove one completed Live ASR recording
+
+[Service]
+User=liveasr
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/liveasr/venv/bin/python -m lite.deletion
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes

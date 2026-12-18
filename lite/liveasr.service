@@ -1,0 +1,22 @@
+[Unit]
+Description=Douyin single-room audio recorder
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+StartLimitInterval=0
+User=liveasr
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Asia/Shanghai
+ExecStart=/opt/liveasr/venv/bin/python -m lite.recorder_service
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=45
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -56,7 +56,7 @@ class AudioCapture:
     def open(self) -> None:
         """打开拉流地址并定位音频轨。"""
         try:
-            self.container = av.open(self.url, options=dict(_AV_OPTIONS))
+            self.container = av.open(self.url, options=dict(_AV_OPTIONS), timeout=(15, 15))
         except av.error.FFmpegError as exc:
             raise CaptureBroken(f"无法打开流地址: {exc}") from exc
 
@@ -65,6 +65,7 @@ class AudioCapture:
             self.close()
             raise CaptureBroken("流中没有音频轨（可能视频源异常）")
 
+        self._frames = self.container.decode(self.stream)
         self.resampler = av.AudioResampler(format="s16", layout="mono", rate=self.sample_rate)
         self._buf = bytearray()
 
@@ -72,7 +73,7 @@ class AudioCapture:
         """返回一个 s16 mono PCM 块；流正常结束时返回 None。"""
         while len(self._buf) < self.chunk_bytes:
             try:
-                frame = next(self.container.decode(self.stream))
+                frame = next(self._frames)
             except StopIteration:
                 break  # 正常读到 EOF
             except av.error.FFmpegError as exc:

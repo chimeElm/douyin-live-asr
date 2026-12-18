@@ -1,0 +1,11 @@
+[Unit]
+Description=Live ASR single recording deletion socket
+
+[Socket]
+ListenStream=/run/liveasr-delete.sock
+SocketUser=asrweb
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

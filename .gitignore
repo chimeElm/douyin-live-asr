@@ -33,3 +33,22 @@ models/
 # 系统
 .DS_Store
 Thumbs.db
+
+.env
+web.env
+*登录口令*.txt
+*.key
+*.pem
+.env.*
+settings.json
+status.json
+*.heartbeat
+*.meta.json
+*.jsonl
+*.summary.json
+*_transcript.txt
+*.onnx
+*.pt
+*.p12
+*.pfx
+*.crt

@@ -24,12 +24,6 @@ import httpx
 
 from .ab_sign import ab_sign
 
-# 默认 ttwid（无 Cookie 时兜底使用，效果弱于用户自己的 Cookie）
-_DEFAULT_TTWID = (
-    "ttwid=1%7CmDcInbJ7AJ-2PGtsgrG4xj7SOiNMzePqQBF1LMO2Qkg%7C1761107324"
-    "%7Cbbf97c2cd9f8eae8e8c36db4ef50c323deaa4b161179170aaf659590867c162d"
-)
-
 _PC_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/123.0.0.0 Safari/537.36"
@@ -73,13 +67,14 @@ class StreamInfo:
     flv_url: Optional[str] = None
     m3u8_url: Optional[str] = None
     status: int = 4  # 2=直播中, 4=未开播
+    audio_url: Optional[str] = None
 
 
 class DouyinFetcher:
     """抖音直播间流地址获取器（线程内同步使用）。"""
 
     def __init__(self, cookies: str = "", proxy: Optional[str] = None, timeout: float = 15.0):
-        self.cookies = cookies.strip() or _DEFAULT_TTWID
+        self.cookies = cookies.strip()
         self.proxy = proxy or None
         self.timeout = timeout
         self._client: Optional[httpx.Client] = None
@@ -94,7 +89,15 @@ class DouyinFetcher:
             web_rid = url.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
             if not web_rid:
                 raise DouyinFetchError(f"无法从链接中解析直播间 ID: {url}")
-            room = self._fetch_web_room(web_rid)
+            try:
+                room = self._fetch_web_room(web_rid)
+                return self._parse_room(room, url)
+            except DouyinFetchError:
+                self.close()
+                raise
+            except (AttributeError, TypeError, ValueError, KeyError) as exc:
+                self.close()
+                raise DouyinFetchError("直播间响应格式异常") from exc
         elif "v.douyin.com/" in url or "www.douyin.com/user" in url or "douyin.com/user" in url:
             room = self._fetch_app_room(url)
         else:
@@ -117,19 +120,25 @@ class DouyinFetcher:
                 proxy=self.proxy,
                 timeout=self.timeout,
                 follow_redirects=True,
-                verify=False,
             )
         return self._client
 
     def _get_json(self, url: str, headers: dict) -> dict:
         try:
+            if self.cookies:
+                headers = {**headers, "cookie": self.cookies}
             resp = self.client.get(url, headers=headers)
+            if resp.is_error:
+                raise DouyinFetchError(f"接口返回 HTTP {resp.status_code}")
         except httpx.HTTPError as exc:
             raise DouyinFetchError(f"网络请求失败: {exc}") from exc
         if not resp.text or not resp.text.strip():
-            raise DouyinFetchError("请求返回为空，可能触发风控（可在界面填写抖音 Cookie 后重试）")
+            raise DouyinFetchError("请求返回为空，可能触发风控")
         try:
-            return resp.json()
+            result = resp.json()
+            if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
+                raise DouyinFetchError("接口未返回有效的直播间数据")
+            return result
         except json.JSONDecodeError as exc:
             raise DouyinFetchError(f"响应不是有效 JSON（可能触发风控/验证码）: {resp.text[:120]}") from exc
 
@@ -163,8 +172,14 @@ class DouyinFetcher:
         a_bogus = ab_sign(urllib.parse.urlparse(api).query, _PC_UA)
         api += "&a_bogus=" + a_bogus
 
-        headers = {**_PC_HEADERS, "cookie": self.cookies}
-        json_data = self._get_json(api, headers)
+        # 复用本站正常下发的匿名会话。失败后由上层退避再试，不连续请求。
+        try:
+            if not self.cookies and "ttwid" not in self.client.cookies:
+                page = self.client.get(f"https://live.douyin.com/{web_rid}", headers=_PC_HEADERS)
+                page.raise_for_status()
+            json_data = self._get_json(api, _PC_HEADERS)
+        except httpx.HTTPError as exc:
+            raise DouyinFetchError(f"获取直播状态失败: {exc}") from exc
 
         data = json_data.get("data") or {}
         room_list = data.get("data") or []
@@ -173,7 +188,11 @@ class DouyinFetcher:
             if prompts:
                 raise DouyinFetchError(f"抖音提示: {prompts}")
             raise DouyinFetchError("未获取到直播间数据（可能未开播或房间不存在）")
+        if not isinstance(room_list, list) or not isinstance(room_list[0], dict):
+            raise DouyinFetchError("直播间数据格式异常")
         room = room_list[0]
+        if str(room.get("status")) not in ("2", "4"):
+            raise DouyinFetchError("未知直播状态")
         room["anchor_name"] = (data.get("user") or {}).get("nickname")
         room["live_url"] = f"https://live.douyin.com/{web_rid}"
         return room
@@ -189,7 +208,6 @@ class DouyinFetcher:
             return self._fetch_web_room(unique_id)
 
         params = {
-            "verifyFp": "verify_lxj5zv70_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY",
             "type_id": "0",
             "live_id": "1",
             "room_id": room_id,
@@ -202,8 +220,7 @@ class DouyinFetcher:
         a_bogus = ab_sign(urllib.parse.urlparse(api).query, _MOBILE_UA)
         api += "&a_bogus=" + a_bogus
 
-        headers = {**_MOBILE_HEADERS, "cookie": self.cookies}
-        json_data = self._get_json(api, headers)
+        json_data = self._get_json(api, _MOBILE_HEADERS)
 
         data = json_data.get("data") or {}
         room = data.get("room")
@@ -238,12 +255,8 @@ class DouyinFetcher:
             raise DouyinFetchError(f"链接跳转失败: {exc}") from exc
         sec_user_id = str(resp.url).split("?")[0].rstrip("/").rsplit("/", 1)[-1]
 
-        headers = {
-            **_PC_HEADERS,
-            "cookie": "s_v_web_id=verify_lk07kv74_QZYCUApD_xhiB_405x_Ax51_GYO9bUIyZQVf; __ac_nonce=064caded4009deafd8b89",
-        }
         try:
-            profile = self.client.get(f"https://www.iesdouyin.com/share/user/{sec_user_id}", headers=headers)
+            profile = self.client.get(f"https://www.iesdouyin.com/share/user/{sec_user_id}", headers=_PC_HEADERS)
         except httpx.HTTPError as exc:
             raise DouyinFetchError(f"主页解析失败: {exc}") from exc
         matches = re.findall(r'unique_id":"(.*?)","verification_type', profile.text)
@@ -268,13 +281,24 @@ class DouyinFetcher:
         flv_map: dict = dict(stream_url.get("flv_pull_url") or {})
         hls_map: dict = dict(stream_url.get("hls_pull_url_map") or {})
 
+        # 部分直播间提供独立音轨，服务器优先使用，避免下载视频。
+        try:
+            raw = stream_url["live_core_sdk_data"]["pull_data"]["stream_data"]
+            audio = json.loads(raw)["data"]["ao"]["main"]["flv"]
+            if isinstance(audio, str) and audio.startswith(("https://", "http://")):
+                info.audio_url = audio
+        except (ValueError, TypeError, KeyError):
+            pass
+
         # 合并 ORIGIN 原画档
         origin = self._parse_origin(room)
         if origin:
             flv_map = {**{"ORIGIN": origin["flv"]}, **flv_map}
             hls_map = {**{"ORIGIN": origin["hls"]}, **hls_map}
 
-        if not flv_map and not hls_map:
+        flv_map = {k: v for k, v in flv_map.items() if v}
+        hls_map = {k: v for k, v in hls_map.items() if v}
+        if not flv_map and not hls_map and not info.audio_url:
             raise DouyinFetchError("直播间未返回可用的拉流地址")
 
         flv_list = self._pad_list(list(flv_map.values()), 5)
@@ -284,7 +308,7 @@ class DouyinFetcher:
         # 只录音频，画质无关紧要：从最低档（索引 4）开始探测，不可用则逐级往上升。
         # 探测对象为 HLS 地址（对网络要求更高，可用则 FLV 同档通常也可用）。
         picked_index: Optional[int] = None
-        for i in range(LOWEST_QUALITY_INDEX, -1, -1):
+        for i in range(min(len(hls_map), 5) - 1, -1, -1):
             if hls_list[i] and self._head_ok(hls_list[i]):
                 picked_index = i
                 break

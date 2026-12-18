@@ -4,8 +4,8 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -356,7 +356,7 @@ class MainWindow(QMainWindow):
     def _on_open_dir(self) -> None:
         path = self.save_dir_edit.text().strip()
         if path and os.path.isdir(path):
-            os.startfile(path)  # noqa: S606  仅 Windows 桌面环境
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
         else:
             self.status_label.setText("保存目录不存在，请先选择有效目录")
 

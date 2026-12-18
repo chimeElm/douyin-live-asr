@@ -17,6 +17,13 @@
 
 ---
 
+## Linux 后台监控
+
+[2 核 4 GB 云服务器轻量版运行手册](lite/README.md) · systemd、独立音轨、SenseVoice 中文转写、Silero VAD 停顿统计。
+
+[部署说明](LINUX.md) · Linux x86-64 CPU 版，可用 Docker Compose 常驻运行，无需桌面和手填 Cookie。
+通过环境变量 ASR_URL 指定直播间，默认每 30 秒检测一次，开播后自动录音并转写。
+
 ## 目录
 
 - [功能特性](#功能特性)
@@ -101,7 +108,9 @@ python main.py
 
 ```
 douyin-live-asr/
-├── main.py                     # 入口
+├── main.py                     # 桌面入口
+├── server.py                   # 后台入口
+├── compose.yaml                # Linux CPU 部署
 ├── requirements.txt            # 依赖声明
 ├── douyin_asr/
 │   ├── config.py               # 配置读写（~/.douyin_live_asr/config.json）
@@ -112,7 +121,8 @@ douyin-live-asr/
 │   ├── capture.py              # PyAV 拉流解码 → 16k 单声道 s16 PCM
 │   ├── recorder.py             # PCM → MP3 分片录制（av 编码，wav 自动回退）
 │   ├── transcriber.py          # funasr 流式转写 + 标点恢复
-│   ├── pipeline.py             # 编排：监控轮询 / 开播即录 / 断流重连（QThread）
+│   ├── monitor.py              # 监控轮询、录音、转写和断流重连
+│   ├── pipeline.py             # 桌面端 QThread 适配器
 │   └── ui/
 │       └── main_window.py      # PySide6 主界面
 ```

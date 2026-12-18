@@ -1,0 +1,24 @@
+[Unit]
+Description=Douyin local speech and pause analysis
+Wants=network-online.target
+After=liveasr.service
+
+[Service]
+StartLimitInterval=0
+User=liveasr
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Asia/Shanghai
+ExecStart=/opt/liveasr/venv/bin/python -m lite.transcribe_service
+Restart=always
+RestartSec=15
+Nice=5
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+KillMode=mixed
+TimeoutStopSec=45
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
