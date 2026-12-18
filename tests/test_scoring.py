@@ -122,3 +122,37 @@ class ScoringTests(unittest.TestCase):
                 self.assertFalse(scoring.catalog(end+61)[stem]["automatic"])
                 (date / (stem+".jsonl")).unlink()
                 self.assertFalse(scoring.catalog(end+61)[stem]["ready"])
+
+    @patch("lite.score_worker.persist")
+    @patch("lite.score_worker.request")
+    @patch("lite.score_worker.events_for")
+    def test_compact_session_only_calls_model_once(self, load, request, persist):
+        events = {
+            f"1.{i}":dict(id=f"1.{i}", time=f"2026-01-01T10:00:0{i}.125", fragment=1,
+                          type="speech" if i<6 else "pause", start=i, end=i+0.8,
+                          duration=0.8, text=f"完整口播{i}" if i<6 else "（停顿0.8秒）")
+            for i in range(1,7)
+        }
+        load.return_value = events
+        request.return_value = {"status":"industry_mismatch", "reason":"示例"}
+        session = {"members":["123_20260101_100000"], "seconds":8}
+        cfg = dict(scoring.DEFAULT, prompt="test")
+        report = worker.evaluate({}, session, cfg)
+        self.assertEqual(report["status"], "industry_mismatch")
+        request.assert_called_once()
+        payload = request.call_args.args[2]
+        self.assertTrue(payload["source_complete"])
+        self.assertEqual(payload["notes"], [])
+        self.assertEqual(len(payload["source"].splitlines()),len(events))
+        for event in events.values():
+            self.assertIn(event["text"],payload["source"])
+            self.assertIn(event["id"],payload["source"])
+        self.assertNotIn("2026-01-01",payload["source"])
+        self.assertNotIn('"fragment":',payload["source"])
+
+    def test_large_transcript_chunks_keep_every_event(self):
+        events = [dict(id=f"1.{i}",time="2026-01-01T10:00:00.000",text="口播"*20)
+                  for i in range(12)]
+        grouped = list(worker.chunks(events, 160))
+        self.assertGreater(len(grouped),1)
+        self.assertEqual([event for batch in grouped for event in batch],events)

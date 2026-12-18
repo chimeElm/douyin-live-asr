@@ -219,12 +219,29 @@ def validate_report(obj, events, session):
                 advice=clean(obj["advice"], 650))
 
 
+TIMELINE_FORMAT = (
+    "每行包含证据编号、北京时间、内容，三列以制表符分隔。"
+    "第三列以「（停顿」开头的是实际停顿及秒数，其他行是原始口播。"
+    "编号点号左侧是录音分片，分片之间的空档不算停顿。"
+    "口播时间是发声起点，相邻两行的时间差不等于静默。"
+)
+
+
+def timeline_line(event):
+    text = event["text"].replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    return f"{event['id']}\t{event['time'][11:19]}\t{text}"
+
+
+def timeline(events):
+    return "\n".join(timeline_line(event) for event in events)
+
+
 def chunks(events, maximum):
     current = []
     length = 0
     for event in events:
-        size = len(compact(event))
-        if current and length+size > maximum:
+        size = len(compact(timeline_line(event))) + 2
+        if current and length + size > maximum:
             yield current
             current = []
             length = 0
@@ -244,12 +261,25 @@ def persist(job):
     store.save_json(job_path(job), job)
 
 
-def evaluate(job, session, cfg):
-    events = events_for(session)
-    if sum(e["type"] == "speech" for e in events.values()) < 5:
-        return dict(status="insufficient", reason="有效口播太少，无法公平评分。")
-    batches = list(chunks(events.values(), cfg["chunk_chars"]))
+def scoring_payload(session, events):
+    return dict(stage="evaluate", seconds=session["seconds"], fragments=len(session["members"]),
+                timeline_format=TIMELINE_FORMAT,
+                pause_count=sum(e["type"] == "pause" for e in events),
+                schema=dict(status="scored|industry_mismatch|insufficient", reason="when not scored",
+                            scores={k:dict(score=v,reason="",ids=[]) for k,v in LIMITS.items()},
+                            operation_pauses=[dict(id="pauseID",ids=["speechID"])],
+                            offtopic=[dict(ids=["speechID"])],
+                            repeats=[dict(kind="filler|functional|pitch",label="",ids=["speechID"])],
+                            highlight="",losses="",advice=""))
+
+
+def extract_evidence(job, full, events, cfg):
+    batches = list(chunks(full, cfg["chunk_chars"]))
     notes = job.setdefault("notes", [])
+    # Compact extraction uses different boundaries from historical JSON extraction.
+    if job.get("note_format") != "timeline-v1":
+        notes.clear()
+        job["note_format"] = "timeline-v1"
     for pos in range(len(notes), len(batches)):
         batch = batches[pos]
         job["stage"] = f"审阅第 {pos+1}/{len(batches)} 块"
@@ -257,17 +287,16 @@ def evaluate(job, session, cfg):
         previous = batches[pos-1][-12:] if pos else []
         following = batches[pos+1][:12] if pos+1 < len(batches) else []
         obj = request(cfg, cfg["prompt"], dict(stage="extract", index=pos+1, count=len(batches),
-                      focus=batch, context_before=previous, context_after=following))
+                      timeline_format=TIMELINE_FORMAT, focus=timeline(batch),
+                      context_before=timeline(previous), context_after=timeline(following)))
         if not isinstance(obj, dict) or not isinstance(obj.get("observations"), list):
             raise Retry("模型分段证据结构不完整")
-        evidence_ids = []
         normalized = []
         for observation in obj["observations"]:
             try:
                 ids = observation["ids"]
                 evidence(ids, events, 100)
                 normalized.append(dict(ids=ids, note=clean(observation["note"], 350)))
-                evidence_ids.extend(ids)
             except (KeyError, TypeError, ValueError):
                 continue
         if not normalized and len(batch) > 5:
@@ -275,23 +304,36 @@ def evaluate(job, session, cfg):
         notes.append(normalized)
         persist(job)
     cited = {i for batch in notes for note in batch for i in note["ids"]}
+    for index, event in enumerate(full):
+        if event["type"] == "pause" and event["duration"] >= 7:
+            cited.update(e["id"] for e in full[max(0,index-2):index+3])
+    return notes, timeline(e for e in full if e["id"] in cited)
+
+
+def evaluate(job, session, cfg):
+    events = events_for(session)
+    if sum(e["type"] == "speech" for e in events.values()) < 5:
+        return dict(status="insufficient", reason="有效口播太少，无法公平评分。")
     full = list(events.values())
-    for index, e in enumerate(full):
-        if e["type"] == "pause" and e["duration"] >= 7:
-            cited.update(x["id"] for x in full[max(0,index-2):index+3])
-    src = full if len(compact(full)) <= cfg["chunk_chars"] * 2 else [e for e in full if e["id"] in cited]
-    payload = dict(stage="evaluate", seconds=session["seconds"], fragments=len(session["members"]),
-                   notes=notes, source=src, pause_count=sum(e["type"] == "pause" for e in full),
-                   schema=dict(status="scored|industry_mismatch|insufficient", reason="when not scored",
-                   scores={k:dict(score=v,reason="",ids=[]) for k,v in LIMITS.items()},
-                   operation_pauses=[dict(id="pauseID",ids=["speechID"])],
-                   offtopic=[dict(ids=["speechID"])],
-                   repeats=[dict(kind="filler|functional|pitch",label="",ids=["speechID"])],
-                   highlight="",losses="",advice=""))
-    job["stage"] = "汇总证据并评分"
+    payload = scoring_payload(session, full)
+    payload.update(source=timeline(full), source_complete=True, notes=[])
+    if len(cfg["prompt"]) + len(compact(payload)) <= cfg["chunk_chars"]:
+        job["stage"] = "审阅整场并评分"
+        job["notes"] = []
+    else:
+        payload["notes"], payload["source"] = extract_evidence(job, full, events, cfg)
+        payload["source_complete"] = False
+        job["stage"] = "汇总证据并评分"
     persist(job)
+    instructions = (
+        cfg["prompt"] + "\nsource 是带证据编号的逐行时间轴，列定义见 timeline_format。"
+        "source_complete 为 true 时，source 已含整场，notes 为空是正常的。"
+        "直接根据整场 source 出一份评分。每个子项保留最有判别力的 1 至 4 个证据编号；"
+        "扣分事件仍需要完整列出合格的证据编号以便程序计算。"
+        "source_complete 为 false 时，结合所有分段 notes 和所附原话复核。"
+    )
     for _ in range(2):
-        obj = request(cfg, cfg["prompt"], payload)
+        obj = request(cfg, instructions, payload)
         try:
             return validate_report(obj, events, session)
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
