@@ -279,3 +279,13 @@ dialog::backdrop {
 #commit-delete { background: #b42318; color: white; }
 #commit-delete:disabled { opacity: .55; }
 #confirm-delete .row { justify-content: flex-end; }
+
+#score-panel { margin-top: 16px; }
+#score-panel[hidden], #score-panel [hidden] { display: none; }
+#score-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: #f4f6fa; padding: 14px; border-radius: 9px; }
+#score-detail { padding: 12px 0; }
+#score-detail blockquote { margin: 0 0 10px 8px; padding-left: 12px; border-left: 2px solid #dce2ed; }
+#score-dialog { width: min(92vw, 720px); max-height: 88vh; }
+#score-dialog label { display: block; margin: 6px 0; }
+#score-dialog textarea { width: 100%; resize: vertical; font: inherit; padding: 8px; }
+nav { flex-wrap: wrap; height: auto; min-height: 72px; padding-block: 8px; }

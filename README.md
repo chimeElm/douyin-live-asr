@@ -2,14 +2,13 @@
 
 # DouyinLiveASR
 
-抖音直播 · 实时语音转写与录音
+抖音直播录音与语音转写，支持 **Windows 桌面端**和 **Linux 服务端**。
 
-选择抖音直播间，使用 **Paraformer-zh-streaming** 流式模型对直播语音**实时转写**，
-同时可选**录制 MP3**（不录制视频流）。纯 Python 实现，无需 Node.js 与外部 ffmpeg。
+Windows 提供实时转写和录音界面。Linux 轻量版可在后台监控开播，提供 Web 管理页，并在下播后自动评分。
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)]()
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-lightgrey.svg)]()
 [![ASR](https://img.shields.io/badge/ASR-Paraformer--zh--streaming-purple.svg)](https://github.com/modelscope/FunASR)
 [![UI](https://img.shields.io/badge/UI-PySide6-blueviolet.svg)](https://doc.qt.io/qtforpython-6/)
 
@@ -17,15 +16,51 @@
 
 ---
 
-## Linux 后台监控
+## 双端使用
 
-[2 核 4 GB 云服务器轻量版运行手册](lite/README.md) · systemd、独立音轨、SenseVoice 中文转写、Silero VAD 停顿统计。
+| 版本 | 功能 | 入口 |
+| --- | --- | --- |
+| Windows 桌面端 | PySide6 界面、Paraformer 实时中文转写、停顿标记和可选 MP3 录音 | [桌面端快速开始](#快速开始) |
+| Linux 轻量服务端 | systemd 常驻、自动录音、SenseVoice 转写、Silero VAD 停顿统计、Web 管理、自动评分和可选邮件通知 | [Linux 轻量版运行手册](lite/README.md) |
 
-[部署说明](LINUX.md) · Linux x86-64 CPU 版，可用 Docker Compose 常驻运行，无需桌面和手填 Cookie。
-通过环境变量 ASR_URL 指定直播间，默认每 30 秒检测一次，开播后自动录音并转写。
+Linux 也提供 [Docker Compose 命令行部署](LINUX.md)，适合只需常驻录音和转写的场景。Web 和自动评分使用上表中的 systemd 轻量版。
+
+## Linux 监控与自动评分架构
+
+```mermaid
+flowchart TD
+    Live["抖音直播间"] --> Rec["监控与录音 · liveasr"]
+    Rec -->|"写入开播、下播与录制状态"| State["status.json"]
+    Rec -->|"持续写入音频分片"| Audio["MP3 分片"]
+    Audio -->|"读取录音"| ASR["转写 · liveasr-asr"]
+    State -->|"识别分片是否仍在写入"| ASR
+    ASR -->|"持续写入"| Text["TXT 转写与 JSONL 时间轴"]
+    ASR -->|"转写完成后写入"| Done["分片 summary.json"]
+    State -->|"轮询下播状态"| Score["评分 · liveasr-score"]
+    Done -->|"轮询转写完成标记"| Score
+    Text -->|"读取整场时间轴"| Score
+    Score -->|"分块提取证据，再汇总打分"| Model["OpenAI 兼容大模型"]
+    Model -->|"返回结构化评估"| Score
+    Score -->|"校验原文证据和分数，保存进度与报告"| Result["评分任务与报告"]
+    State --> Web["Web 管理页"]
+    Text --> Web
+    Result -->|"轮询并展示"| Web
+    Web -->|"复制纯文本"| Copy["微信短评"]
+    Result -->|"定时扫描已完成报告"| Mail["邮件通知服务"]
+    Mail -->|"SMTP 发送短评"| Inbox["收件箱"]
+```
+
+- **监控如何通知评分**。录音进程写入 `status.json`，转写进程在分片转写结束后写入 `summary.json`。评分进程轮询这两类文件，确认下播满 1 分钟且整场分片转写完成后自动提交。模型暂时不可用时，评分任务会保留进度并退避重试。
+- **复播如何处理**。同一房间在 1 小时内复播，新增分片归并到原场次，下次下播后用合并的转写重评。超过 1 小时复播算新场。两次录制间的缺失音频不计入主播停顿。
+- **「审阅第 1/2 块」是什么意思**。较长的转写会按配置的字符预算分批交给模型。第 1/2 块表示这一场被拆成两批，当前正在审阅第一批。两批分别提取讲款、互动和停顿等证据，最后合并出一份整场评分。它和录音分片数量是两个独立的概念。
+- **评分如何通知用户**。管理页读取已保存的任务与报告，提供明细和微信短评的一键复制。配置 SMTP 后，邮件服务会定时检查已完成报告并发送短评。
+
+直播间号、服务凭据、评分提示词、邮件配置及直播数据在部署环境中维护，勿提交到 Git。
 
 ## 目录
 
+- [双端使用](#双端使用)
+- [Linux 监控与自动评分架构](#linux-监控与自动评分架构)
 - [功能特性](#功能特性)
 - [快速开始](#快速开始)
 - [使用说明](#使用说明)

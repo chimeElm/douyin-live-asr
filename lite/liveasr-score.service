@@ -1,0 +1,18 @@
+[Unit]
+Description=Live ASR scoring worker
+After=network-online.target
+
+[Service]
+User=asrweb
+Group=liveasr
+WorkingDirectory=/opt/liveasr
+Environment=TZ=Asia/Shanghai PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/opt/liveasr/venv/bin/python -m lite.score_worker
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

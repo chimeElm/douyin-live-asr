@@ -8,18 +8,22 @@ import secrets
 import shutil
 import tempfile
 import time
+from urllib.parse import urlencode
 from datetime import timedelta
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session
 
 from .deletion import request_delete
+from .score_web import routes as score_routes
+from .scoring import discard as discard_scores
 from .settings import ROOT, AUDIO, CONFIG, STEM, folder, settings, read_json, validate
 
 app = Flask(__name__)
 app.config.update(SECRET_KEY=os.environ["SECRET_KEY"], SESSION_COOKIE_SAMESITE="Strict",
                   SESSION_COOKIE_HTTPONLY=True, PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
                   SESSION_REFRESH_EACH_REQUEST=False, MAX_CONTENT_LENGTH=8192)
+app.register_blueprint(score_routes)
 HASH = os.environ["LOGIN_HASH"]
 EXT = ("mp3", "txt", "jsonl", "summary.json")
 
@@ -37,6 +41,8 @@ def headers(response):
 
 @app.before_request
 def auth():
+    if request.endpoint == "scoring.set_settings":
+        request.max_content_length = 180000
     if request.endpoint in ("login", "static"):
         return
     if not session.get("csrf"):
@@ -51,12 +57,15 @@ def auth():
 @app.post("/login")
 def login():
     digest = hashlib.sha256(request.form.get("key", "").strip().encode()).hexdigest()
+    report = {k:request.form.get(k, "") for k in ("score","version")}
+    if not STEM.fullmatch(report["score"]) or not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", report["version"]):
+        report = {}
     if not secrets.compare_digest(digest, HASH):
-        return render_template("login.html", error=True), 401
+        return render_template("login.html", error=True, report=report), 401
     session.clear()
     session.permanent = True
     session["csrf"] = secrets.token_hex(24)
-    return redirect("/", 303)
+    return redirect("/?" + urlencode(report) if report else "/", 303)
 
 
 @app.post("/logout")
@@ -122,6 +131,7 @@ def delete_record(stem):
     code = request_delete(stem)
     if code != 204:
         abort(code)
+    discard_scores(stem)
     return "", 204
 
 

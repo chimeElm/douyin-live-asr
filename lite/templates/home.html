@@ -1,8 +1,13 @@
-<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="{{session.csrf}}"><title>直播听记 · 监控台</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script>
-<body><header><nav><b class="mark">▥</b><strong>直播听记</strong><span class="grow"></span><button id="settings">监控设置</button><button id="exit">退出</button></nav></header>
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="{{session.csrf}}"><title>直播听记 · 监控台</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script><script defer src="/static/scoring.js"></script>
+<body><header><nav><b class="mark">▥</b><strong>直播听记</strong><span class="grow"></span><button id="score-settings">评分设置</button><button id="settings">监控设置</button><button id="exit">退出</button></nav></header>
 <main><div class="row"><h1 id="title">直播监控</h1><span class="badge" id="status">正在连接</span></div>
 <p id="info">正在读取监控状态…</p>
 <section id="metrics" class="grid"></section>
+<section id="score-panel" class="card" hidden>
+<div class="row"><h2>主播评分</h2><span class="grow"></span><button id="score-run" hidden>提交评分</button><button id="score-copy" hidden>复制微信短评</button></div>
+<p id="score-status"></p><select id="score-versions" aria-label="历史评分版本" hidden></select>
+<pre id="score-text" hidden></pre><details id="score-evidence" hidden><summary>子项得分和原文依据</summary><div id="score-detail"></div></details>
+</section>
 <section class="split"><aside class="card"><div class="row"><h2>历史直播</h2><small id="count"></small></div>
 <input id="search" placeholder="搜索日期、主播或房间号" type="search" aria-label="搜索历史直播"><div id="list"></div></aside>
 <article class="card"><div class="row"><h2 id="heading">转写详情</h2><span class="grow"></span><button id="follow">跟随最新</button><div id="links" class="row"></div><button id="remove" class="danger" hidden>删除记录</button></div>
@@ -16,6 +21,19 @@
 <p>将删除此分片的录音、文字、时间轴和统计。其他分片不受影响，删除后无法恢复。</p>
 <div class="row"><button id="cancel-delete" autofocus>取消</button><button id="commit-delete" class="danger">确认删除</button></div>
 </dialog>
+<dialog id="score-dialog"><form id="score-config">
+<div class="row"><h2>评分设置</h2><span class="grow"></span><button type="button" id="score-close">关闭</button></div>
+<label><input type="checkbox" name="enabled"> 当前监控房间自动评分</label>
+<label>OpenAI 兼容地址<input name="url" required type="url"></label>
+<label>模型名称<input name="model" required maxlength="150"></label>
+<label>API Key<input name="api_key" type="password" autocomplete="new-password" maxlength="512"></label>
+<label>深度思考<select name="effort"><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select></label>
+<div class="row"><label>读取超时（秒）<input required name="timeout" type="number" min="120" max="1800"></label>
+<label>每块最大字符数<input required name="chunk_chars" type="number" min="12000" max="200000"></label></div>
+<label>评分技能提示词<textarea required name="prompt" rows="10" maxlength="28000"></textarea></label>
+<label>微信短评模板<textarea required name="template" rows="7" maxlength="3000"></textarea></label>
+<p id="score-config-info"></p><div class="row"><button type="submit" class="primary">保存设置</button><button type="button" id="score-probe">测试连接</button></div>
+</form></dialog>
 <dialog id="settings-dialog"><form id="config"><div class="row"><h2>监控设置</h2><span class="grow"></span><button type="button" id="close">关闭</button></div>
 <label>直播间号<input name="room" inputmode="numeric" pattern="[0-9]{1,20}" required></label>
 <label>未开播检测间隔（秒）<input name="interval" type="number" min="15" max="600" required></label>

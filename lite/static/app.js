@@ -1,4 +1,5 @@
 const $ = (q) => document.querySelector(q);
+const scoreLink = new URLSearchParams(location.search).get("score");
 let data,
   selected,
   events = [],
@@ -108,6 +109,7 @@ async function show(id, force = false) {
   if (!i) {
     generation++;
     selected = null;
+    document.dispatchEvent(new CustomEvent("score-selection", { detail: null }));
     events = [];
     $("#heading").textContent = "转写详情";
     $("#summary").textContent = "暂无直播记录";
@@ -122,6 +124,7 @@ async function show(id, force = false) {
   if (changed || force) {
     events = [];
     selected = id;
+    document.dispatchEvent(new CustomEvent("score-selection", { detail: selected }));
     $("#lines").scrollTop = 0;
     lastText = "";
   }
@@ -201,7 +204,12 @@ async function refresh() {
       box.append(node("small", label), node("strong", val));
       $("#metrics").append(box);
     }
-    await show(tracking ? (live || data.items[0])?.id : selected);
+    if (!selected && scoreLink && data.items.some(i => i.id === scoreLink)) {
+      tracking = false;
+      await show(scoreLink);
+    } else {
+      await show(tracking ? (live || data.items[0])?.id : selected);
+    }
   } catch {
     $("#status").textContent = "连接异常，重试中";
     $("#status").className = "badge warn";

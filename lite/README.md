@@ -88,3 +88,17 @@ systemctl daemon-reload
 systemctl enable liveasr-delete.socket liveasr-web liveasr-http liveasr-cleanup.timer
 systemctl start liveasr-delete.socket liveasr-web liveasr-http liveasr-cleanup.timer
 ```
+
+## 自动评分
+
+启用 `liveasr-score.service` 后，在管理页打开「评分设置」填写 OpenAI 兼容接口地址、模型、思考档位、技能提示词和微信短评模板。密钥和提示词保存在服务器的评分配置中，勿提交到 Git。测试连接使用合成文本，评分时才会将该场转写发给所配置的模型服务。
+
+同一房间的下一个分片如果在上个分片结束后一小时内开始，就归入原场次。当前监控房间确认下播满一分钟且转写全部完成后会自动评分。当前已下播时可以提前发起预评分。如果一小时内复播增加了分片，再次下播满一分钟并完成转写后会按合并场次重评。超过一小时复播算新场。旧结果按输入和配置版本留存。该服务默认使用北京时间。
+
+评分由独立进程执行。模型连接使用 45 秒连接超时，流式响应相邻数据块的读取等待默认 900 秒。限流、暂时性故障和连接超时会退避重试，并保留已完成的分段证据。后台最多尝试 10 次，之后可人工复核或重新评分。服务状态可用 `systemctl status liveasr-score` 查看。
+
+微信模板支持占位符 `{date}`、`{duration}`、`{total}`、`{professional}`、`{richness}`、`{continuity}`、`{highlight}`、`{losses}` 和 `{advice}`。时长按录制覆盖计，采集中断的空档不会计为主播停顿。
+
+## 评分邮件
+
+在评分目录中创建私有文件 `mail.private.json`，设置 `enabled`、`host`、`port`、`from`、`to`、`password` 和 `dashboard`。用 SMTP over TLS，设文件权限为 0600，所有者为 asrweb。启动 `liveasr-score-mail.timer` 后每 30 秒检查已评分记录。可选 `since` 为 Unix 秒，用于跳过旧任务。邮件使用评分时的纯文本短评，主题按北京时间显示开播时间，链接会打开对应评分版本。投递失败独立重试，不会重新打分。邮箱地址及授权码只留在服务器配置。

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for completed scores to email
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

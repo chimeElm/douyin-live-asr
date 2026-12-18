@@ -1,6 +1,8 @@
 <!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>登录 · 直播听记</title><link rel="stylesheet" href="/static/style.css">
 <body class="login"><form class="card" action="/login" method="post"><b class="mark">▥</b>
 <h1>直播听记</h1><p>输入管理口令，查看录音和转写。</p>
+{% set link = report if report is defined else request.args %}
+<input type="hidden" name="score" value="{{ link.get('score', '') }}"><input type="hidden" name="version" value="{{ link.get('version', '') }}">
 <label>管理口令<input required autofocus type="password" name="key" autocomplete="current-password" maxlength="128"></label>
 {% if error %}<p class="warn">口令有误，请重新输入。</p>{% endif %}
 <button class="primary">登录</button><small>HTTP 连接未加密，请仅在可信网络访问。</small></form></body></html>
