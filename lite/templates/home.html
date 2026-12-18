@@ -1,11 +1,19 @@
-<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="{{session.csrf}}"><title>直播听记 · 监控台</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script><script defer src="/static/scoring.js"></script>
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="{{session.csrf}}"><title>直播听记 · 监控台</title><link rel="stylesheet" href="/static/style.css?v=score-versions-1"><script defer src="/static/app.js"></script><script defer src="/static/scoring.js?v=score-versions-1"></script>
 <body><header><nav><b class="mark">▥</b><strong>直播听记</strong><span class="grow"></span><button id="score-settings">评分设置</button><button id="settings">监控设置</button><button id="exit">退出</button></nav></header>
 <main><div class="row"><h1 id="title">直播监控</h1><span class="badge" id="status">正在连接</span></div>
 <p id="info">正在读取监控状态…</p>
 <section id="metrics" class="grid"></section>
 <section id="score-panel" class="card" hidden>
 <div class="row"><h2>主播评分</h2><span class="grow"></span><button id="score-run" hidden>开始评分</button><button id="score-stop" hidden>停止评分</button><button id="score-copy" hidden>复制微信短评</button></div>
-<p id="score-status"></p><select id="score-versions" aria-label="历史评分版本" hidden></select>
+<p id="score-status"></p>
+<details id="score-versions" class="score-versions" hidden>
+  <summary>
+    <span class="score-version-copy"><span class="score-version-label">评分版本</span><time id="score-version-time"></time></span>
+    <span class="score-version-state" id="score-version-state"></span>
+    <span class="score-version-chevron" aria-hidden="true"></span>
+  </summary>
+  <div id="score-version-list" class="score-version-list" role="group" aria-label="历史评分版本"></div>
+</details>
 <pre id="score-text" hidden></pre><details id="score-evidence" hidden><summary>子项得分和原文依据</summary><div id="score-detail"></div></details>
 </section>
 <section class="split"><aside class="card"><div class="row"><h2>历史直播</h2><small id="count"></small></div>

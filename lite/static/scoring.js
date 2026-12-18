@@ -8,6 +8,90 @@
   };
   const status = { queued:"已排队", running:"深度评分中", waiting:"等待重试", review:"待复核", done:"已完成", stopped:"已停止" };
   const dt = (seconds) => new Date(seconds * 1000).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai", hour12:false});
+  const picker = el("score-versions");
+  const trigger = picker.querySelector("summary");
+  const versionList = el("score-version-list");
+  let versionKeys = "";
+
+  const setStatus = (element, state) => {
+    element.textContent = status[state] || state;
+    element.dataset.state = state;
+  };
+
+  function drawVersions(jobs, selectedJob) {
+    picker.hidden = jobs.length < 2;
+    if (picker.hidden) {
+      picker.open = false;
+      return;
+    }
+    el("score-version-time").textContent = dt(selectedJob.created);
+    setStatus(el("score-version-state"), selectedJob.state);
+
+    const keys = JSON.stringify(jobs.map(job => job.version));
+    if (keys !== versionKeys) {
+      const focused = document.activeElement?.dataset.version;
+      versionKeys = keys;
+      versionList.replaceChildren(...jobs.map(job => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "score-version-option";
+        button.dataset.version = job.version;
+        const timestamp = document.createElement("time");
+        timestamp.textContent = dt(job.created);
+        const badge = document.createElement("span");
+        badge.className = "score-version-state";
+        const mark = document.createElement("span");
+        mark.className = "score-version-mark";
+        mark.setAttribute("aria-hidden","true");
+        mark.textContent = "✓";
+        button.append(timestamp, badge, mark);
+        return button;
+      }));
+      if (focused) Array.from(versionList.children).find(
+        button => button.dataset.version === focused)?.focus();
+    }
+    jobs.forEach((job, i) => {
+      const option = versionList.children[i];
+      option.setAttribute("aria-pressed", String(job.version === selectedJob.version));
+      setStatus(option.querySelector(".score-version-state"), job.state);
+    });
+  }
+
+  versionList.addEventListener("click", (event) => {
+    const item = event.target.closest("button[data-version]");
+    const job = current?.data.jobs.find(job => job.version === item?.dataset.version);
+    if (!job) return;
+    version = job.version;
+    current.job = job;
+    drawVersions(current.data.jobs, job);
+    draw();
+    picker.open = false;
+    trigger.focus();
+  });
+
+  picker.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && picker.open) {
+      event.preventDefault();
+      picker.open = false;
+      trigger.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const buttons = Array.from(versionList.children);
+    if (!buttons.length) return;
+    event.preventDefault();
+    picker.open = true;
+    const index = buttons.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+      index < 0 ? (event.key === "ArrowUp" ? buttons.length - 1 : 0) :
+      Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+    buttons[next]?.focus();
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (picker.open && !picker.contains(event.target)) picker.open = false;
+  });
+
   function draw() {
     const { data, job } = current;
     const session = data.session;
@@ -57,10 +141,7 @@
       const data = await (await api("/scoring/records/" + selected)).json();
       if (token !== generation) return;
       let job = data.jobs.find(j => j.version === version) || data.jobs[0];
-      const options = el("score-versions");
-      options.replaceChildren(...data.jobs.map(j => new Option(dt(j.created) + " · " + status[j.state], j.version)));
-      options.hidden = data.jobs.length < 2;
-      if (job) options.value = job.version;
+      drawVersions(data.jobs, job);
       current = {data, job};
       draw();
     } catch (error) {
@@ -73,13 +154,13 @@
     const params = new URLSearchParams(location.search);
     version = params.get("score") === detail ? params.get("version") : null;
     current = null;
+    picker.open = false;
     el("score-panel").hidden = !detail;
     for (const id of ["score-copy","score-run","score-stop","score-versions","score-text","score-evidence"]) el(id).hidden = true;
     el("score-status").textContent = "正在读取场次…";
     query();
   });
   setInterval(() => { if (!document.hidden) query(); }, 10000);
-  el("score-versions").onchange = (e) => { version = e.target.value; query(); };
   el("score-run").onclick = async () => {
     const button = el("score-run");
     button.disabled = true;
