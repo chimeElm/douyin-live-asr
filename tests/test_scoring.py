@@ -2,7 +2,6 @@ import importlib.util
 import json
 import tempfile
 import unittest
-from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -30,33 +29,12 @@ class ScoringTests(unittest.TestCase):
                 self.assertEqual(result[stems[-1]]["members"], stems[2:])
                 self.assertFalse(result[stems[-1]]["automatic"])
 
-    def test_pause_and_repeat_deductions(self):
-        def event(offset, duration, kind):
-            return dict(type=kind, time=datetime.fromtimestamp(1760000000+offset).isoformat(),
-                        start=offset, end=offset+duration,duration=duration,text="语音",fragment=1)
-        events = {str(i):event(i*20, 3, "speech") for i in range(5)}
-        events["p1"] = event(95, 12, "pause")
-        events["p2"] = event(81, 10, "pause")
-        data = dict(status="scored", scores={key:dict(score=value,reason="依据",ids=["0"])
-                    for key,value in worker.LIMITS.items()},
-                    operation_pauses=[dict(id="p2",ids=["4"])], offtopic=[],
-                    repeats=[dict(kind="pitch",label="介绍",ids=["0","1","2"])],
-                    highlight="亮点", losses="失分", advice="改进")
-        result = worker.validate_report(data, events, dict(seconds=120))
-        self.assertEqual(result["detail"]["CA"]["score"],13)
-        self.assertEqual(result["detail"]["RB"]["score"],13)
-        self.assertEqual(result["total"],91)
-        self.assertEqual(result["pauses"]["invalid"],1)
-        data["scores"]["PA"]["ids"] = ["missing"]
-        with self.assertRaises(ValueError):
-            worker.validate_report(data, events, dict(seconds=120))
-
     @patch("lite.score_worker.httpx.stream")
     def test_retry_and_reasoning(self, post):
         post.return_value.__enter__.return_value = Mock(status_code=429, headers={"retry-after":"125"})
         cfg = dict(scoring.DEFAULT, api_key="test",effort="high",timeout=900)
         with self.assertRaises(worker.Retry) as exc:
-            worker.request(cfg, "test", {})
+            worker.request(cfg, "test", "连通性测试")
         self.assertEqual(exc.exception.delay,125)
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["reasoning_effort"],"high")
@@ -92,7 +70,7 @@ class ScoringTests(unittest.TestCase):
             jobs = root / "jobs"
             job = dict(id="123_20260101_123456", version="ab-auto", state="done", created=10,
                        members=["123_20260101_123456"],
-                       report=dict(status="scored", copy="总分 85/100", total=85))
+                       report=dict(status="text", copy="总分 85/100"))
             cfg = dict(enabled=True, host="smtp.example.com", port=465, password="dummy",
                        dashboard="https://example.com",
                        **{"from":"sender@example.com","to":"receiver@example.com"})
@@ -135,20 +113,18 @@ class ScoringTests(unittest.TestCase):
             for i in range(1,7)
         }
         load.return_value = events
-        request.return_value = {"status":"industry_mismatch", "reason":"示例"}
-        session = {"members":["123_20260101_100000"], "seconds":8}
-        cfg = dict(scoring.DEFAULT, prompt="test")
-        report = worker.evaluate({}, session, cfg)
-        self.assertEqual(report["status"], "industry_mismatch")
+        text = "总分 85/100\n\n主要失分\n需要补充工费讲解。"
+        request.return_value = text
+        session = {"members":["123_20260101_100000"], "seconds":8, "start":1797560000}
+        cfg = dict(scoring.DEFAULT, prompt="评分规则", template="总分 {total}/100")
+        self.assertEqual(worker.evaluate({}, session, cfg), {"status":"text","copy":text})
         request.assert_called_once()
-        payload = request.call_args.args[2]
-        self.assertTrue(payload["source_complete"])
-        self.assertEqual(len(payload["source"].splitlines()),len(events))
+        instructions, payload = request.call_args.args[1:]
+        self.assertIn(cfg["template"], instructions)
+        self.assertIn("纯文本", instructions)
         for event in events.values():
-            self.assertIn(event["text"],payload["source"])
-            self.assertIn(event["id"],payload["source"])
-        self.assertNotIn("2026-01-01",payload["source"])
-        self.assertNotIn('"fragment":',payload["source"])
+            self.assertIn(event["text"],payload)
+            self.assertIn(event["id"],payload)
 
     def test_official_deepseek_leaves_generation_budget_to_provider(self):
         cfg = dict(scoring.DEFAULT, url="https://api.deepseek.com/chat/completions",
@@ -157,9 +133,10 @@ class ScoringTests(unittest.TestCase):
             stream.return_value.__enter__.return_value = Mock(
                 is_success=True, status_code=200, headers={"content-type":"application/json"},
                 read=lambda: b'{"choices":[{"message":{"content":"{}","reasoning_content":"test"},"finish_reason":"stop"}]}')
-            self.assertEqual(worker.request(cfg, "test", {}), {})
+            self.assertEqual(worker.request(cfg, "test", "连通性测试"), "{}")
             payload = stream.call_args.kwargs["json"]
             self.assertNotIn("max_tokens", payload)
+            self.assertNotIn("response_format", payload)
             self.assertEqual(payload["thinking"], {"type":"enabled"})
 
     def test_stopped_job_terminates_inflight_process(self):

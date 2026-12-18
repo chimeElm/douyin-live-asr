@@ -109,10 +109,10 @@
     el("score-run").hidden = !((session.closed || session.preview) && session.ready && data.configured && !pending);
     el("score-run").textContent = "开始评分";
     el("score-stop").hidden = !pending;
-    el("score-copy").hidden = report?.status !== "scored";
+    el("score-copy").hidden = !report?.copy;
     el("score-text").hidden = !report;
     el("score-text").textContent = report?.copy || report?.reason || "";
-    el("score-evidence").hidden = report?.status !== "scored";
+    el("score-evidence").hidden = !report?.detail;
     const list = el("score-detail");
     list.replaceChildren();
     if (!report?.detail) return;

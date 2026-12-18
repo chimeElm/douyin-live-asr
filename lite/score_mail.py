@@ -19,7 +19,9 @@ def message(job, cfg):
     report = job["report"]["copy"]
     msg = EmailMessage()
     msg["From"], msg["To"] = cfg["from"], cfg["to"]
-    msg["Subject"] = f"黄金珠宝直播评分｜{subject_time:%Y-%m-%d %H:%M}｜{job['report']['total']}/100"
+    total = job["report"].get("total")
+    score = f"｜{total}/100" if total is not None else ""
+    msg["Subject"] = f"黄金珠宝直播评分｜{subject_time:%Y-%m-%d %H:%M}{score}"
     msg["Message-ID"] = f"<liveasr-{digest}@{cfg['from'].rsplit('@',1)[-1]}>"
     msg.set_content(report + "\n\n打开后台一键复制\n" + link)
     msg.add_alternative(
@@ -38,7 +40,7 @@ def main():
     delivery = store.STORE / "delivery"
     for path in sorted(store.JOBS.glob("*.json")):
         job = store.read_json(path, {}) or {}
-        if (job.get("state") != "done" or job.get("report", {}).get("status") != "scored"
+        if (job.get("state") != "done" or job.get("report", {}).get("status") not in ("scored", "text")
                 or job.get("created", 0) < cfg.get("since", 0)):
             continue
         marker = delivery / path.name
